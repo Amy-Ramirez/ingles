@@ -16,7 +16,7 @@ function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('o
 
 // ================= estado =================
 const KEY = 'amy-english-v2';
-const fresh = () => ({ accent: 'en-GB', rate: 0.95, track: 'both', start: START, days: {}, cards: {}, mine: [], err: {}, itemMiss: {}, shadow: {}, speak: [], tests: [], grades: [], answers: {}, prepared: {}, ms: {}, listen: [], friends: { eps: 0 } });
+const fresh = () => ({ accent: 'en-GB', rate: 0.95, track: 'both', start: START, days: {}, cards: {}, mine: [], err: {}, itemMiss: {}, shadow: {}, speak: [], tests: [], grades: [], answers: {}, prepared: {}, ms: {}, videos: {}, srBroken: false });
 let S;
 try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = fresh(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar'); } };
@@ -30,7 +30,7 @@ const allTests = () => [DIAGNOSIS, ...S.tests];
 const BLOCKS = {
   cards: { n: 'Tarjetas', min: 8, i: '🗂️', go: '#vocab' },
   drill: { n: 'Tus errores', min: 8, i: '🎯', go: '#drill' },
-  listen: { n: 'Listening nuevo', min: 12, i: '🎧', go: '#listen' },
+  listen: { n: 'Listening', min: 12, i: '🎧', go: '#video' },
   shadow: { n: 'Shadowing', min: 7, i: '🗣️', go: '#shadow' },
   speak: { n: 'Speaking', min: 10, i: '🎙️', go: '#speak' }
 };
@@ -105,13 +105,29 @@ function say(text, rate = S.rate) {
   speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 const SRC = window.SpeechRecognition || window.webkitSpeechRecognition;
+// En iPhone el reconocimiento de voz de la web falla (sobre todo con la app instalada).
+// Allí usamos el dictado del teclado (🎤), que funciona siempre y transcribe muy bien.
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const useDictation = () => IOS || !SRC || S.srBroken;
+function srFailed(err) {
+  if (err === 'no-speech' || err === 'aborted') { toast('No te he oído. Prueba otra vez.'); return; }
+  if (err !== 'network') { S.srBroken = true; save(); }
+  toast(err === 'network' ? 'El reconocimiento de voz necesita internet' : 'Tu navegador no deja usar el reconocimiento de voz. Usa el dictado del teclado 🎤.');
+  render();
+}
 function hearOnce(cb) {
-  if (!SRC) { toast('Aquí no hay reconocimiento de voz. Usa Chrome (Android) o Safari (iPhone).'); return; }
   const r = new SRC(); r.lang = S.accent; r.interimResults = false; r.maxAlternatives = 1;
   r.onresult = e => cb(e.results[0][0].transcript);
-  r.onerror = e => toast(e.error === 'not-allowed' ? 'Dale permiso al micrófono' : 'No te he oído bien. Prueba otra vez.');
-  r.start(); toast('🎙️ Te escucho…');
+  r.onerror = e => srFailed(e.error);
+  try { r.start(); toast('🎙️ Te escucho…'); } catch (e) { srFailed('start'); }
 }
+const DICT_HELP = '<p class="muted dict-help">Toca el cuadro, pulsa el <b>🎤 del teclado</b> y habla en inglés. Si no ves el 🎤: Ajustes del iPhone → General → Teclado → Activar Dictado, y añade el teclado <b>English</b> (cámbialo con el 🌐).</p>';
+const DICT = {}; // tiempos del dictado por cuadro: {t0, last}
+document.addEventListener('input', e => {
+  const el = e.target; if (!el.dataset || !el.dataset.dict) return;
+  const d = DICT[el.dataset.dict] || (DICT[el.dataset.dict] = { t0: Date.now() });
+  d.last = Date.now();
+});
 const words = s => s.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).filter(Boolean);
 function matchWords(target, heard) {
   const t = words(target), pool = {};
@@ -121,47 +137,57 @@ function matchWords(target, heard) {
   return { pct: Math.round(100 * ok / Math.max(1, t.length)), html };
 }
 
-// Speaking libre con transcripción (continuo)
+// Speaking libre con transcripción
+// · Android/Chrome: reconocimiento de voz continuo.
+// · iPhone: dictado del teclado en un cuadro de texto (el tiempo se mide desde la primera palabra dictada).
 let SP = null; // {prompt, ctx, t0, finals, interim, r, running, timer, result}
 function speakStart(prompt, ctx) {
-  if (!SRC) { toast('Aquí no hay reconocimiento de voz. Usa Chrome (Android) o Safari (iPhone), o graba audio.'); return; }
   SP = { prompt, ctx, t0: Date.now(), finals: [], interim: '', running: true, result: null };
   const startR = () => {
     const r = new SRC(); r.lang = S.accent; r.interimResults = true; r.continuous = true;
     r.onresult = e => { let im = ''; for (let i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) SP.finals.push(e.results[i][0].transcript.trim()); else im += e.results[i][0].transcript; } SP.interim = im; const el = $('#live'); if (el) el.textContent = (SP.finals.join(' ') + ' ' + im).trim() || '…'; };
-    r.onerror = e => { if (e.error === 'not-allowed') { SP.running = false; toast('Dale permiso al micrófono'); render(); } };
+    r.onerror = e => { if (e.error === 'no-speech' || e.error === 'aborted') return; if (SP) { SP.running = false; clearInterval(SP.timer); } SP = null; srFailed(e.error); };
     r.onend = () => { if (SP && SP.running) { try { startR(); } catch (e) { } } };
     r.start(); SP.r = r;
   };
-  startR();
+  try { startR(); } catch (e) { SP = null; srFailed('start'); return; }
   SP.timer = setInterval(() => { const el = $('#timer'); if (el && SP) el.textContent = clock((Date.now() - SP.t0) / 1000); }, 500);
   render();
 }
 const clock = s => Math.floor(s / 60) + ':' + z(Math.floor(s % 60));
+function speakResult(prompt, ctx, text, secs) {
+  const n = words(text).length;
+  const res = { d: today(), prompt, ctx, text, secs: Math.round(secs), words: n, wpm: secs > 5 ? Math.round(n / (secs / 60)) : 0 };
+  res.flags = detect(text, true);
+  if (n >= 15) { S.speak.push(res); if (S.speak.length > 300) S.speak.shift(); markDone('speak'); }
+  save();
+  return res;
+}
 function speakStop() {
   const sp = SP; if (!sp) return;
   sp.running = false; clearInterval(sp.timer); try { sp.r.stop(); } catch (e) { }
   const secs = (Date.now() - sp.t0) / 1000;
-  setTimeout(() => {
-    const text = (sp.finals.join(' ') + ' ' + sp.interim).trim(), n = words(text).length;
-    const res = { d: today(), prompt: sp.prompt, ctx: sp.ctx, text, secs: Math.round(secs), words: n, wpm: secs > 5 ? Math.round(n / (secs / 60)) : 0 };
-    res.flags = detect(text, true);
-    sp.result = res;
-    if (n >= 15) { S.speak.push(res); if (S.speak.length > 300) S.speak.shift(); markDone('speak'); }
-    save(); render();
-  }, 600);
+  setTimeout(() => { sp.result = speakResult(sp.prompt, sp.ctx, (sp.finals.join(' ') + ' ' + sp.interim).trim(), secs); render(); }, 600);
 }
+function dictAnalyze(ctx, prompt) {
+  const el = $('#dict-' + ctx); if (!el) return;
+  const text = el.value.trim(); if (words(text).length < 3) { toast('Dicta (o escribe) tu respuesta primero'); return; }
+  const d = DICT[ctx] || {}, secs = d.t0 && d.last ? (d.last - d.t0) / 1000 + 2 : 0;
+  SP = { prompt, ctx, running: false, result: speakResult(prompt, ctx, text, secs) };
+  delete DICT[ctx]; render();
+}
+const resultHtml = r => `<div class="result"><div class="stats"><div class="stat"><b>${r.wpm || '—'}</b><span>palabras/min</span></div><div class="stat"><b>${r.words}</b><span>palabras</span></div><div class="stat"><b>${r.secs ? clock(r.secs) : '—'}</b><span>tiempo</span></div></div>
+  <p class="muted" style="margin-top:8px">Nativo conversando: ~140–160 · Objetivo semana 6: 100 · semana 9: 110</p>
+  <div class="passage">${esc(r.text) || '<i>No he captado nada. Habla un poco más cerca del micro.</i>'}</div>${flagsHtml(r.flags)}
+  <button class="btn ghost small" data-act="copy" data-t="${esc('Pregunta: ' + r.prompt + '\n\nMi respuesta (transcripción automática, ' + r.wpm + ' palabras/min):\n' + r.text)}">📋 Copiar para que me lo corrijas</button></div>`;
 const speakBox = (prompt, ctx) => {
-  if (SP && SP.running && SP.ctx === ctx) return `<div class="live-wrap"><div class="row sp"><span class="rec">● Te escucho</span><b id="timer">0:00</b></div><p id="live" class="live">…</p><button class="btn warn full" data-act="spstop">⏹ Terminar</button></div>`;
-  let out = `<button class="btn full" data-act="spstart" data-p="${esc(prompt)}" data-c="${esc(ctx)}">🎙️ Hablar (con transcripción)</button>`;
-  if (SP && SP.result && SP.ctx === ctx) {
-    const r = SP.result;
-    out = `<div class="result"><div class="stats"><div class="stat"><b>${r.wpm}</b><span>palabras/min</span></div><div class="stat"><b>${r.words}</b><span>palabras</span></div><div class="stat"><b>${clock(r.secs)}</b><span>tiempo</span></div></div>
-      <p class="muted" style="margin-top:8px">Nativo conversando: ~140–160 · Objetivo semana 6: 100 · semana 9: 110</p>
-      <div class="passage">${esc(r.text) || '<i>No he captado nada. Habla un poco más cerca del micro.</i>'}</div>${flagsHtml(r.flags)}
-      <button class="btn ghost small" data-act="copy" data-t="${esc('Pregunta: ' + r.prompt + '\n\nMi respuesta (transcripción automática, ' + r.wpm + ' palabras/min):\n' + r.text)}">📋 Copiar para que me lo corrijas</button></div>` + out.replace('🎙️ Hablar (con transcripción)', '🔁 Otra vez');
+  const done = SP && SP.result && SP.ctx === ctx ? resultHtml(SP.result) : '';
+  if (useDictation()) {
+    return done + `${DICT_HELP}<textarea id="dict-${esc(ctx)}" data-dict="${esc(ctx)}" rows="5" autocapitalize="sentences" placeholder="Toca aquí y pulsa 🎤 en el teclado…"></textarea>
+      <button class="btn full" style="margin-top:8px" data-act="dictgo" data-p="${esc(prompt)}" data-c="${esc(ctx)}">✓ Terminar y analizar</button>`;
   }
-  return out;
+  if (SP && SP.running && SP.ctx === ctx) return `<div class="live-wrap"><div class="row sp"><span class="rec">● Te escucho</span><b id="timer">0:00</b></div><p id="live" class="live">…</p><button class="btn warn full" data-act="spstop">⏹ Terminar</button></div>`;
+  return done + `<button class="btn full" data-act="spstart" data-p="${esc(prompt)}" data-c="${esc(ctx)}">${done ? '🔁 Otra vez' : '🎙️ Hablar (con transcripción)'}</button>`;
 };
 
 // ================= grabaciones (audio) =================
@@ -171,19 +197,30 @@ async function recAll() { const d = await idb(); return new Promise((res, rej) =
 async function recDel(id) { const d = await idb(); return new Promise(res => { const tx = d.transaction('recs', 'readwrite'); tx.objectStore('recs').delete(id); tx.oncomplete = res; }); }
 let MR = null, MRt0 = 0, MRtimer = null;
 async function recStart(label) {
+  if (!navigator.mediaDevices || !window.MediaRecorder) { toast('Este navegador no permite grabar audio. Actualiza el iPhone o usa Safari.'); return; }
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { toast(e.name === 'NotAllowedError' ? 'Sin permiso de micrófono: Ajustes → Safari → Micrófono → Permitir' : 'No puedo usar el micrófono (' + e.name + ')'); return; }
   try {
-    const st = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const m = new MediaRecorder(st), chunks = [];
-    m.ondataavailable = e => chunks.push(e.data);
+    const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+    const m = type ? new MediaRecorder(st, { mimeType: type }) : new MediaRecorder(st), chunks = [];
+    m.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     m.onstop = async () => {
       st.getTracks().forEach(t => t.stop()); clearInterval(MRtimer);
-      await recPut({ id: Date.now(), date: today(), day: dayNum(), label, secs: Math.round((Date.now() - MRt0) / 1000), blob: new Blob(chunks, { type: m.mimeType || 'audio/webm' }) });
-      markDone('speak'); toast('Grabación guardada'); render();
+      const mime = (m.mimeType || type || 'audio/mp4').split(';')[0];
+      try {
+        const blob = new Blob(chunks, { type: mime });
+        if (!blob.size) throw new Error('vacía');
+        // Guardamos los bytes (no el Blob): en iPhone es lo más fiable
+        await recPut({ id: Date.now(), date: today(), day: dayNum(), label, secs: Math.round((Date.now() - MRt0) / 1000), type: mime, buf: await blob.arrayBuffer() });
+        markDone('speak'); toast('✓ Grabación guardada en «Antes y después»');
+      } catch (e) { toast('No se pudo guardar la grabación (' + (e.message || e.name) + ')'); }
+      render();
     };
-    m.start(); MR = m; MRt0 = Date.now();
+    m.start(1000); MR = m; MRt0 = Date.now();
     MRtimer = setInterval(() => { const el = $('#rtimer'); if (el) el.textContent = clock((Date.now() - MRt0) / 1000); }, 500);
     render();
-  } catch (e) { toast('No tengo acceso al micrófono'); }
+  } catch (e) { st.getTracks().forEach(t => t.stop()); toast('No se pudo empezar a grabar (' + e.name + ')'); }
 }
 function recStop() { if (MR && MR.state !== 'inactive') MR.stop(); MR = null; }
 const recBtn = label => MR ? `<button class="btn warn full" data-act="recstop">⏹ Parar y guardar · <span id="rtimer">0:00</span></button>`
@@ -192,11 +229,11 @@ const recBtn = label => MR ? `<button class="btn warn full" data-act="recstop">�
 // ================= router =================
 const ROUTES = {
   hoy: ['Hoy', vHoy], practica: ['Practicar', vPractica], drill: ['Tus errores', vDrill], errores: ['Mapa de errores', vErrores],
-  vocab: ['Tarjetas', vVocab], shadow: ['Shadowing', vShadow], listen: ['Listening y Friends', vListen], speak: ['Hablar', vSpeak],
+  vocab: ['Tarjetas', vVocab], shadow: ['Shadowing', vShadow], listen: ['Listening', vListen], video: ['Vídeo', vVideo], speak: ['Hablar', vSpeak],
   recs: ['Antes y después', vRecs], entrevista: ['Entrevistas', vEntrevista], q: ['Pregunta', vQuestion], sim: ['Simulacro', vSim],
   test: ['Re-test', vTest], progreso: ['Progreso', vProgreso], ajustes: ['Ajustes', vAjustes]
 };
-const PARENT = { drill: 'practica', errores: 'practica', vocab: 'practica', shadow: 'practica', listen: 'practica', recs: 'speak', q: 'entrevista', sim: 'entrevista', test: 'progreso', ajustes: 'progreso' };
+const PARENT = { drill: 'practica', errores: 'practica', vocab: 'practica', shadow: 'practica', listen: 'practica', video: 'listen', recs: 'speak', q: 'entrevista', sim: 'entrevista', test: 'progreso', ajustes: 'progreso' };
 const parse = () => { const [r, a] = location.hash.slice(1).split('/'); return { r: ROUTES[r] ? r : 'hoy', a: a ? decodeURIComponent(a) : '' }; };
 let R = parse();
 function render() {
@@ -209,23 +246,23 @@ function render() {
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.r === nav));
   if (R.r === 'recs') fillRecs();
 }
-window.addEventListener('hashchange', () => { const prev = R.r; if (SP && SP.running) speakStop(); if (prev !== parse().r) { DR = null; CS = null; SIMS = null; } render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { const prev = R.r; if (SP && SP.running) speakStop(); if (prev !== parse().r || parse().r === 'video') { DR = null; CS = null; SIMS = null; VQ = {}; } render(); window.scrollTo(0, 0); });
 
 // ================= HOY =================
-function listenSuggestion() { const w = weekNum(); return w <= 4 ? LISTEN_SOURCES[0] : w <= 8 ? LISTEN_SOURCES[dayNum() % 2 ? 1 : 0] : LISTEN_SOURCES[1 + dayNum() % 2]; }
+const vidDone = i => S.videos[i] && S.videos[i].score != null;
+function nextVideo() { const i = VIDEOS.findIndex((_, k) => !vidDone(k)); if (i >= 0) return i; let w = 0; VIDEOS.forEach((_, k) => { if (S.videos[k].score < S.videos[w].score) w = k; }); return w; }
 function speakPromptToday() {
   const n = dayNum();
   if (n % 2) { const qs = trackQs(); return { p: qs[Math.floor(n / 2) % qs.length].q, why: 'pregunta de entrevista del día' }; }
   const e = focusErrors()[0]; return { p: e.speak[Math.floor(n / 2) % e.speak.length], why: 'para tu error: ' + e.t };
 }
-const friendsStage = () => FRIENDS.find(f => weekNum() >= f.from && weekNum() <= f.to);
 function retestDue() { return RETESTS.find(t => dayNum() >= t.week * 7 - 3 && !S.tests.some(x => x.form === t.id)); }
 function vHoy() {
-  const d = day(), n = activeDone(today()), fe = focusErrors(), due = dueCards().length, ms = MILESTONES.find(m => m.w === weekNum()), rt = retestDue(), sp = speakPromptToday(), src = listenSuggestion();
+  const d = day(), n = activeDone(today()), fe = focusErrors(), due = dueCards().length, ms = MILESTONES.find(m => m.w === weekNum()), rt = retestDue(), sp = speakPromptToday(), nv = nextVideo();
   const sub = {
     cards: due ? due + ' para repasar + nuevas' : 'Palabras nuevas de hoy',
     drill: 'Hoy: ' + fe.map(e => e.t).join(' + '),
-    listen: src.t + ' · con el método de 5 pasos',
+    listen: (vidDone(nv) ? 'Repaso: ' : 'Vídeo: ') + VIDEOS[nv].title + ' (' + VIDEOS[nv].who + ')',
     shadow: '5 frases · ' + SHADOW[dayNum() % SHADOW.length].g,
     speak: '«' + sp.p + '»'
   };
@@ -233,14 +270,12 @@ function vHoy() {
   return `
   <div class="hero"><div><div class="muted">Día ${dayNum()} · Semana ${weekNum()} de 12</div><h2>${n === 5 ? '¡Hoy ya está! 🔥' : n ? 'Vas por ' + n + ' de 5' : 'Tu plan de hoy'}</h2></div>
     <div class="ring" style="--p:${n * 20}"><b>${n}/5</b></div></div>
-  ${missingSpeak && dayNum() <= 7 ? `<div class="card hi"><h2>🎙️ Falta tu speaking del diagnóstico</h2><p>Graba tus dos respuestas del día 1 (también quedan como tu "antes"):</p><a class="btn full" href="#speak/dia1">Hacerlo ahora</a></div>` : ''}
+  ${missingSpeak ? `<div class="card hi"><h2>🎙️ Falta tu speaking del diagnóstico</h2><p>Graba tus dos respuestas del día 1 (también quedan como tu "antes"):</p><a class="btn full" href="#speak/dia1">Hacerlo ahora</a></div>` : ''}
   ${rt ? `<div class="card hi"><h2>📈 Toca ${rt.title}</h2><p class="muted">35 minutos. Hoy cuenta como tu día completo.</p><a class="btn full" href="#test/${rt.id}">Empezar re-test</a></div>` : ''}
   <div class="card"><div class="row sp"><h2>45 min activos</h2><span class="muted">${d.min} min hechos</span></div>
     ${Object.entries(BLOCKS).map(([id, b]) => `<div class="task"><button class="check ${d.done[id] ? 'on' : ''}" data-act="toggle" data-id="${id}" aria-label="Marcar ${b.n}">${d.done[id] ? '✓' : ''}</button>
       <a class="body" href="${b.go}"><b>${b.i} ${b.n}</b> <span class="tag">${b.min} min</span><div class="muted">${esc(sub[id])}</div></a></div>`).join('')}
   </div>
-  <div class="card"><div class="row sp"><h2>📺 45 min pasivos</h2><button class="check ${d.done.friends ? 'on' : ''}" data-act="toggle" data-id="friends" aria-label="Marcar Friends">${d.done.friends ? '✓' : ''}</button></div>
-    <p><b>${friendsStage().t}</b></p><p class="muted">${friendsStage().d}</p><a class="go" href="#listen">Plan Friends →</a></div>
   <div class="stats"><div class="stat"><b>${streak()}</b><span>días seguidos</span></div><div class="stat"><b>${learnedCount()}</b><span>palabras aprendidas</span></div><div class="stat"><b>${lastWpm() || '—'}</b><span>palabras/min</span></div></div>
   ${ms ? `<div class="card" style="margin-top:14px"><h2>🎯 Hito de la semana ${ms.w}: ${ms.t}</h2>${ms.k.map((k, i) => msRow(ms.w, i, k)).join('')}</div>` : ''}`;
 }
@@ -254,7 +289,7 @@ function vPractica() {
     <a class="tile" href="#drill"><span class="i">🎯</span><b>Tus errores</b><span>Hoy: ${esc(fe[0].t)}</span></a>
     <a class="tile" href="#vocab"><span class="i">🗂️</span><b>Tarjetas</b><span>${dueCards().length} para repasar</span></a>
     <a class="tile" href="#shadow"><span class="i">🗣️</span><b>Shadowing</b><span>Escucha, repite, puntuación</span></a>
-    <a class="tile" href="#listen"><span class="i">🎧</span><b>Listening y Friends</b><span>${esc(friendsStage().t.split('·')[0])}</span></a>
+    <a class="tile" href="#listen"><span class="i">🎧</span><b>Listening</b><span>${VIDEOS.filter((_, i) => vidDone(i)).length}/${VIDEOS.length} vídeos hechos</span></a>
     <a class="tile" href="#errores"><span class="i">🗺️</span><b>Mapa de errores</b><span>Reglas y dominio</span></a>
     <a class="tile" href="#speak"><span class="i">🎙️</span><b>Hablar</b><span>Monólogo + detector</span></a>
   </div>
@@ -351,7 +386,7 @@ function cardGrade(g) {
   save();
 }
 function vAddWord() {
-  return `<div class="card"><h2>Añadir palabra</h2><p class="muted">Lo que oigas en Friends, en un TED o en una oferta de trabajo.</p>
+  return `<div class="card"><h2>Añadir palabra</h2><p class="muted">Lo que oigas en un vídeo, en una serie o en una oferta de trabajo.</p>
     <label>En inglés</label><input id="wen" autocapitalize="none"><label>En español</label><input id="wes"><label>Frase de ejemplo (opcional)</label><input id="wex">
     <button class="btn full" style="margin-top:12px" data-act="addword">Guardar</button></div>`;
 }
@@ -361,6 +396,7 @@ function vocabList() {
 }
 
 // ---------- shadowing ----------
+function shadowScore(p, h) { const m = matchWords(p, h); SH.res = { ...m, heard: h }; S.shadow[p] = Math.max(S.shadow[p] || 0, m.pct); const k = '_' + today(); (S.shadow[k] = S.shadow[k] || []).push(m.pct); if (S.shadow[k].length >= 5) markDone('shadow'); save(); render(); }
 let SH = null;
 function vShadow(a) {
   const gi = a !== '' && !isNaN(+a) ? +a : dayNum() % SHADOW.length;
@@ -369,28 +405,42 @@ function vShadow(a) {
   return `<div class="chips">${SHADOW.map((g, i) => `<a class="chip ${i === gi ? 'on' : ''}" href="#shadow/${i}">${esc(g.g)}</a>`).join('')}</div>
   <div class="card"><p class="muted">1) Escucha · 2) Repite <b>imitando ritmo y entonación</b>, no solo las palabras · 3) Mira lo que no se entendió.</p>
     <p class="q big-q">${SH.res ? SH.res.html : esc(p)}</p>
-    <div class="row"><button class="btn ghost" data-act="say" data-t="${esc(p)}">🔊 Escuchar</button><button class="btn ghost" data-act="sayslow" data-t="${esc(p)}">🐢 Despacio</button><button class="btn" data-act="shadowgo" data-t="${esc(p)}">🎙️ Repetir</button></div>
+    <div class="row"><button class="btn ghost" data-act="say" data-t="${esc(p)}">🔊 Escuchar</button><button class="btn ghost" data-act="sayslow" data-t="${esc(p)}">🐢 Despacio</button>${useDictation() ? '' : `<button class="btn" data-act="shadowgo" data-t="${esc(p)}">🎙️ Repetir</button>`}</div>
+    ${useDictation() ? `${DICT_HELP}<input id="shin" data-dict="sh" autocapitalize="sentences" autocomplete="off" placeholder="Toca aquí, pulsa 🎤 y repite la frase"><button class="btn full" style="margin-top:8px" data-act="shadowcheck" data-t="${esc(p)}">✓ Comprobar</button>` : ''}
     ${SH.res ? `<div class="fb ${SH.res.pct >= 85 ? 'good' : SH.res.pct >= 60 ? '' : 'bad'}"><b>${SH.res.pct}%</b> entendido · <span class="muted">Oí: «${esc(SH.res.heard)}»</span><div class="muted">Las palabras subrayadas no se reconocieron: repítelas más claras.</div></div>` : ''}
     <div class="row sp" style="margin-top:10px"><span class="muted">Hoy: ${todayN}/5 frases ${S.shadow[p] ? '· tu mejor: ' + S.shadow[p] + '%' : ''}</span><button class="btn small" data-act="shadownext">Siguiente →</button></div></div>
-  <p class="muted">Truco Friends: como te sabes los diálogos, pon una escena, pausa tras cada frase y repítela igual. Es el shadowing perfecto.</p>`;
+`;
 }
 
-// ---------- listening y Friends ----------
+// ---------- listening: vídeos elegidos con preguntas ----------
+let VQ = {}; // respuestas en curso del vídeo abierto
 function vListen() {
-  const st = friendsStage(), w = weekNum(), log = S.listen.slice(-8).reverse();
-  return `<div class="card hi"><h2>📺 Plan Friends · semana ${w}</h2><p><b>${st.t}</b></p><p>${st.d}</p>
-    <div class="row sp"><span class="muted">Episodios vistos con el plan: <b>${S.friends.eps}</b></span><button class="btn small" data-act="ep">＋1 episodio</button></div>
-    <details><summary>Las 4 etapas</summary><div>${FRIENDS.map(f => `<p class="${f === st ? '' : 'muted'}"><b>Sem ${f.from}${f.to < 99 ? '–' + f.to : '+'}:</b> ${esc(f.t.split('·')[1])}. ${esc(f.d)}</p>`).join('')}</div></details>
-    ${w >= 7 ? `<h3>Series nuevas para ti</h3>${NEW_SHOWS.map(s => `<p><b>${esc(s.t)}</b> — <span class="muted">${esc(s.d)}</span></p>`).join('')}` : `<p class="muted">En la semana 7 se desbloquean series nuevas para ti.</p>`}</div>
-  <div class="card"><h2>🎧 Listening nuevo (12 min)</h2><p class="muted">Friends es tu zona de confort porque te lo sabes. El oído crece con audio <b>que no conoces</b>. Método:</p>
-    <ol>${LISTEN_METHOD.map(m => `<li>${esc(m)}</li>`).join('')}</ol>
-    <h3>Fuentes</h3>${LISTEN_SOURCES.map(s => `<p><a class="go" href="${s.url}" target="_blank" rel="noopener">${esc(s.t)} ↗</a> <span class="tag">${s.lvl}</span><br><span class="muted">${esc(s.d)}</span></p>`).join('')}</div>
-  <div class="card"><h2>Apunta lo que escuchaste</h2>
-    <label>Qué escuchaste</label><input id="lt" placeholder="p. ej. 6 Minute English: fast fashion">
-    <div class="grid2" style="margin:0"><div><label>% entendido 1.ª escucha</label><input id="lp1" type="number" min="0" max="100" inputmode="numeric"></div><div><label>% en la 2.ª</label><input id="lp2" type="number" min="0" max="100" inputmode="numeric"></div></div>
-    <label>Palabras nuevas (una por línea: inglés = español)</label><textarea id="lw" rows="3" placeholder="landfill = vertedero"></textarea>
-    <button class="btn full" style="margin-top:10px" data-act="listenlog">Guardar y marcar hecho</button></div>
-  ${log.length ? `<div class="card"><h2>Tu evolución</h2>${spark(S.listen.map(l => l.p1), 100)}${log.map(l => `<div class="wl">${fmt(l.d)} · ${esc(l.t)} <span class="muted">· ${l.p1}% → ${l.p2}%</span></div>`).join('')}</div>` : ''}`;
+  const nv = nextVideo(), done = VIDEOS.filter((_, i) => vidDone(i)), scores = VIDEOS.map((_, i) => vidDone(i) ? S.videos[i].first : null).filter(x => x != null);
+  return `<div class="card hi"><span class="tag">${vidDone(nv) ? 'para repasar' : 'el siguiente'}</span><h2 style="margin-top:8px">${esc(VIDEOS[nv].title)}</h2><p class="muted">${esc(VIDEOS[nv].who)} · acento ${esc(VIDEOS[nv].acc)} · ${VIDEOS[nv].lvl} · del ${VIDEOS[nv].from} al ${VIDEOS[nv].to}</p><a class="btn full" href="#video/${nv}">Empezar</a></div>
+  <div class="card"><h2>Cómo se hace (12 min)</h2><ol>${LISTEN_STEPS.map(m => `<li>${m}</li>`).join('')}</ol>
+    <p class="muted">Los vídeos van de más fácil a más difícil. Cada semana te pondré nuevos desde la sesión de inglés.</p></div>
+  ${scores.length > 1 ? `<div class="card"><h2>Tu comprensión (1.ª vez)</h2>${spark(scores, 100)}</div>` : ''}
+  <div class="card"><h2>Tus vídeos · ${done.length}/${VIDEOS.length}</h2>${VIDEOS.map((v, i) => `<a class="wl link row sp" href="#video/${i}"><span><b>${esc(v.title)}</b><br><span class="muted">${esc(v.who)} · ${v.lvl}</span></span><span class="tag ${vidDone(i) && S.videos[i].score < 70 ? 'w' : ''}">${vidDone(i) ? S.videos[i].score + '%' : 'nuevo'}</span></a>`).join('')}</div>`;
+}
+function vVideo(a) {
+  const i = a === '' ? nextVideo() : +a, v = VIDEOS[i]; if (!v) return '<p>No existe.</p>';
+  const st = S.videos[i], checked = st && st.ans;
+  if (checked && !Object.keys(VQ).length) VQ = { ...st.ans };
+  const qs = v.qs.map((q, k) => `<div class="card"><p class="q">${k + 1}. ${esc(q.q)}</p>${[...q.o, 'No lo sé'].map((o, oi) => { const val = oi === q.o.length ? -1 : oi; let cls = VQ[k] === val ? 'sel' : ''; if (checked) cls = val === q.c ? 'good' : VQ[k] === val ? 'bad' : ''; return `<button class="opt ${cls} ${val === -1 ? 'idk' : ''}" data-act="vans" data-q="${k}" data-v="${val}" ${checked ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>`).join('');
+  const all = v.qs.every((_, k) => VQ[k] !== undefined);
+  return `<div class="card"><div class="row sp"><span class="tag">${v.lvl} · acento ${esc(v.acc)}</span>${st && st.score != null ? `<b>${st.score}%</b>` : ''}</div>
+    <h2 style="margin-top:8px">${esc(v.title)}</h2><p class="muted">${esc(v.who)} · ${esc(v.why)}</p>
+    <div class="video"><iframe src="https://embed.ted.com/talks/${v.slug}" title="${esc(v.title)}" allow="autoplay; fullscreen; encrypted-media" allowfullscreen loading="lazy"></iframe></div>
+    <p class="hl">▶ Mira <b>del ${v.from} al ${v.to}</b> sin subtítulos (2 veces como máximo) y responde.</p>
+    <a class="go" href="https://www.ted.com/talks/${v.slug}" target="_blank" rel="noopener">¿No carga? Ábrelo en TED ↗</a></div>
+  ${qs}
+  ${checked ? `<div class="card hi"><h2>${st.score >= 80 ? '¡Muy bien! ' : st.score >= 50 ? 'Bien. ' : 'Normal al principio. '}${st.score}%</h2>
+      <p>Ahora vuelve a verlo con <b>subtítulos en inglés</b> (botón CC) y busca las respuestas que fallaste.</p>
+      <button class="btn ghost small" data-act="vredo" data-i="${i}">Repetir preguntas</button></div>
+    <div class="card"><h2>Vocabulario clave</h2>${v.vocab.map(([en, es, ex]) => `<div class="wl"><b>${esc(en)}</b> — ${esc(es)} <button class="mini" data-act="say" data-t="${esc(en + '. ' + ex)}">🔊</button><br><span class="muted"><i>${esc(ex)}</i></span></div>`).join('')}
+      <button class="btn small" style="margin-top:8px" data-act="vvocab" data-i="${i}">＋ Añadir a mis tarjetas</button></div>
+    <div class="card"><h2>Resúmelo en voz alta (30–60 s)</h2><p>${esc(v.sum)}</p><a class="btn ghost full" href="#speak/${encodeURIComponent(v.sum)}">🎙️ Ir a hablar</a></div>`
+    : `<button class="btn full" data-act="vcheck" data-i="${i}" ${all ? '' : 'disabled'}>Ver resultados</button>`}`;
 }
 
 // ---------- hablar ----------
@@ -419,7 +469,7 @@ async function fillRecs() {
   try {
     const rs = (await recAll()).sort((a, b) => a.id - b.id);
     if (!rs.length) { el.innerHTML = '<div class="card"><p class="muted">Aún no tienes grabaciones.</p></div>'; return; }
-    el.innerHTML = rs.map(r => { const u = URL.createObjectURL(r.blob); const ext = (r.blob.type.split('/')[1] || 'webm').split(';')[0]; return `<div class="card"><div class="row sp"><b>Día ${r.day || '?'} · ${fmt(r.date)}</b><span class="muted">${r.secs ? clock(r.secs) : ''}</span></div><p class="muted">${esc(r.label)}</p><audio controls preload="none" src="${u}"></audio>
+    el.innerHTML = rs.map(r => { const b = r.blob || new Blob([r.buf], { type: r.type }); const u = URL.createObjectURL(b); const ext = ({ mp4: 'm4a', 'x-m4a': 'm4a' })[(b.type.split('/')[1] || 'webm').split(';')[0]] || (b.type.split('/')[1] || 'webm').split(';')[0]; return `<div class="card"><div class="row sp"><b>Día ${r.day || '?'} · ${fmt(r.date)}</b><span class="muted">${r.secs ? clock(r.secs) : ''}</span></div><p class="muted">${esc(r.label)}</p><audio controls preload="none" src="${u}"></audio>
       <div class="row"><a class="btn ghost small" href="${u}" download="amy-dia${r.day || ''}-${r.date}.${ext}">⬇ Descargar</a><button class="btn ghost small" data-act="recdel" data-id="${r.id}">Borrar</button></div></div>`; }).join('');
   } catch (e) { el.innerHTML = '<div class="card"><p class="muted">No se pueden cargar las grabaciones en este navegador.</p></div>'; }
 }
@@ -483,6 +533,7 @@ function vTest(a) {
     <a class="btn full" href="#progreso">Ver gráfica de evolución</a>`;
 }
 function rtFinish() {
+  const dt = $('#dict-rt'); if (dt && dt.value.trim() && !(SP && SP.result && SP.ctx === 'rt')) dictAnalyze('rt', RT.f.speak);
   const f = RT.f, score = (key, qs) => qs.filter((q, qi) => RT.ans[key + qi] === q.c).length / qs.length;
   RT.date = today();
   const t = { date: RT.date, form: f.id, label: f.title, skills: { grammar: PCT_LVL(score('g', f.grammar)), vocab: PCT_LVL(score('v', f.vocab)), reading: PCT_LVL(score('r', f.reading.qs)), listening: PCT_LVL(score('l', f.listening.qs)), writing: null, speaking: null }, write: RT.write, speakText: SP && SP.result ? SP.result.text : '' };
@@ -540,7 +591,7 @@ function vAjustes() {
 // ================= acciones =================
 const val = id => ($('#' + id)?.value || '').trim();
 const ACT = {
-  toggle: el => { const id = el.dataset.id; if (id === 'friends') { const d = day(); d.done.friends = !d.done.friends; save(); } else markDone(id, !day().done[id]); render(); },
+  toggle: el => { markDone(el.dataset.id, !day().done[el.dataset.id]); render(); },
   ms: el => { S.ms[el.dataset.k] = el.checked; save(); },
   say: el => say(el.dataset.t), sayslow: el => say(el.dataset.t, 0.75),
   copy: el => { const t = el.dataset.t; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copiado. Pégalo en la sesión de inglés.'), () => { prompt('Copia este texto:', t); }); },
@@ -555,20 +606,18 @@ const ACT = {
   card: el => { cardGrade(+el.dataset.g); render(); },
   addword: () => { const en = val('wen'), es = val('wes'); if (!en || !es) return toast('Rellena inglés y español'); S.mine.push({ id: 'm' + Date.now(), en, es, ex: val('wex'), t: 'mine' }); save(); CS = null; toast('Añadida a tus tarjetas'); location.hash = '#vocab'; },
   // shadowing
-  shadowgo: el => { const p = el.dataset.t; hearOnce(h => { const m = matchWords(p, h); SH.res = { ...m, heard: h }; S.shadow[p] = Math.max(S.shadow[p] || 0, m.pct); const k = '_' + today(); (S.shadow[k] = S.shadow[k] || []).push(m.pct); if (S.shadow[k].length >= 5) markDone('shadow'); save(); render(); }); },
+  shadowgo: el => { const p = el.dataset.t; hearOnce(h => shadowScore(p, h)); },
+  shadowcheck: el => { const h = val('shin'); if (!h) return toast('Repite la frase con el 🎤 del teclado'); shadowScore(el.dataset.t, h); },
   shadownext: () => { SH.i++; SH.res = null; render(); },
   // listening
-  ep: () => { S.friends.eps++; const d = day(); d.done.friends = true; save(); toast('+1 episodio'); render(); },
-  listenlog: () => {
-    const t = val('lt'); if (!t) return toast('¿Qué escuchaste?');
-    const p1 = Math.min(100, +val('lp1') || 0), p2 = Math.min(100, +val('lp2') || 0);
-    S.listen.push({ d: today(), t, p1, p2 });
-    let n = 0; val('lw').split('\n').forEach(l => { const [en, es] = l.split('='); if (en && es && en.trim() && es.trim()) { S.mine.push({ id: 'm' + Date.now() + n, en: en.trim(), es: es.trim(), ex: 'From: ' + t, t: 'mine' }); n++; } });
-    markDone('listen'); save(); toast(n ? 'Guardado · ' + n + ' palabras a tus tarjetas' : 'Guardado'); render();
-  },
+  vans: el => { VQ[el.dataset.q] = +el.dataset.v; const y = window.scrollY; render(); window.scrollTo(0, y); },
+  vcheck: el => { const i = +el.dataset.i, v = VIDEOS[i], ok = v.qs.filter((q, k) => VQ[k] === q.c).length, sc = Math.round(100 * ok / v.qs.length); const prev = S.videos[i]; S.videos[i] = { date: today(), score: sc, first: prev && prev.first != null ? prev.first : sc, ans: { ...VQ }, tries: (prev ? prev.tries || 0 : 0) + 1 }; markDone('listen'); save(); render(); window.scrollTo(0, 0); },
+  vredo: el => { VQ = {}; delete S.videos[+el.dataset.i].ans; save(); render(); },
+  vvocab: el => { const v = VIDEOS[+el.dataset.i]; let n = 0; v.vocab.forEach(([en, es, ex]) => { if (!S.mine.some(m => m.en === en)) { S.mine.push({ id: 'm' + Date.now() + n, en, es, ex, t: 'mine' }); n++; } }); save(); CS = null; toast(n ? n + ' palabras añadidas a tus tarjetas' : 'Ya las tenías todas'); render(); },
   // speaking
   spstart: el => speakStart(el.dataset.p, el.dataset.c),
   spstop: () => speakStop(),
+  dictgo: el => dictAnalyze(el.dataset.c, el.dataset.p),
   recstart: el => recStart(el.dataset.l), recstop: () => recStop(),
   recdel: async el => { if (!confirm('¿Borrar esta grabación? No se puede deshacer.')) return; await recDel(+el.dataset.id); render(); },
   // entrevistas

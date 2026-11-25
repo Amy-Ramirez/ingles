@@ -424,47 +424,101 @@ const RETESTS = [
 ];
 // Semana 12: usaremos una versión nueva (pídela en la sesión de inglés).
 
-// ---------- PLAN FRIENDS ----------
-const FRIENDS = [
-  { from: 1, to: 3, t: 'Etapa 1 · Subtítulos en INGLÉS', d: 'Nunca más en español. Cuando una frase te guste, páusala y repítela en voz alta imitando la entonación: como te sabes los diálogos, es shadowing perfecto.' },
-  { from: 4, to: 6, t: 'Etapa 2 · Primero sin subtítulos', d: 'Ve cada episodio primero SIN subtítulos. Luego activa los subtítulos en inglés solo para las escenas que no pillaste. 1 frase nueva al día a tus tarjetas.' },
-  { from: 7, to: 9, t: 'Etapa 3 · Sin subtítulos', d: 'Sin subtítulos. Si te pierdes, rebobina 10 segundos antes de activarlos. Además, 1 episodio a la semana de algo NUEVO (te propongo abajo).' },
-  { from: 10, to: 99, t: 'Etapa 4 · Friends + series nuevas', d: 'Friends sin subtítulos, como descanso. El listening nuevo de verdad: 2–3 episodios a la semana de una serie nueva con subtítulos en inglés.' }
+// ---------- LISTENING: VÍDEOS ELEGIDOS PARA TI (charlas TED reales) ----------
+// Cada lección: un tramo de 3–4 min, preguntas (c = índice correcto), vocabulario clave y un resumen en voz alta.
+// Se irán añadiendo más cada semana desde la sesión de inglés.
+const VIDEOS = [
+  { slug: 'julian_treasure_how_to_speak_so_that_people_want_to_listen', title: 'How to speak so that people want to listen', who: 'Julian Treasure', acc: 'británico', lvl: 'B1+', from: '0:00', to: '3:44',
+    why: 'Inglés británico claro y pausado, y además va de comunicar bien: justo lo que necesitas para entrevistas.',
+    qs: [
+      { q: 'According to him, what can the human voice do that no other sound can?', o: ['Make people laugh', 'Start a war or say "I love you"', 'Travel very far', 'Change the weather'], c: 1 },
+      { q: 'How many "deadly sins of speaking" does he talk about?', o: ['Four', 'Five', 'Seven', 'Ten'], c: 2 },
+      { q: 'What did his mother say when he told her it was October 1?', o: ['"Happy birthday"', '"I know, isn\'t it dreadful?"', '"Already?"', '"That\'s wonderful"'], c: 1 },
+      { q: 'What does he call "the national sport" of the UK?', o: ['Football', 'Gossip', 'Complaining', 'Queuing'], c: 2 },
+      { q: 'A person with a "blamethrower"…', o: ['always blames other people', 'speaks too loudly', 'exaggerates everything', 'never listens'], c: 0 },
+      { q: 'What do the letters of HAIL stand for?', o: ['Honesty, Authenticity, Integrity, Love', 'Hope, Attitude, Interest, Listening', 'Humour, Accuracy, Intelligence, Logic', 'Honesty, Action, Ideas, Language'], c: 0 }
+    ],
+    vocab: [['gossip', 'cotilleo / cotillear', 'Gossip is speaking ill of somebody who isn\'t present.'], ['to complain', 'quejarse', 'We complain about the weather.'], ['to take responsibility for', 'responsabilizarse de', 'Take responsibility for your actions.'], ['penultimate', 'penúltimo', 'The penultimate sin is exaggeration.'], ['to fall into (a habit)', 'caer en (un hábito)', "It's easy to fall into negativity."]],
+    sum: 'Summarise the seven deadly sins of speaking. Which one do you fall into most?' },
+  { slug: 'diarra_bousso_how_to_choose_clothes_for_longevity_not_the_landfill', title: 'How to choose clothes for longevity, not the landfill', who: 'Diarra Bousso', acc: 'internacional', lvl: 'B1+', from: '0:00', to: '3:20',
+    why: 'Moda, compras online y una historia personal. Habla claro y sin prisa.',
+    qs: [
+      { q: 'When she says online shopping is "just amazing" at the start, she is being…', o: ['completely serious', 'ironic', 'angry', 'nostalgic'], c: 1 },
+      { q: 'How often does a garbage truck full of clothes go to landfill?', o: ['Every hour', 'Every minute', 'Every second', 'Every day'], c: 2 },
+      { q: 'Where did she start her career?', o: ['In a fashion house', 'On Wall Street', 'In Senegal', 'In a start-up'], c: 1 },
+      { q: 'What changed her life in 2012?', o: ['A new job', 'Moving to Senegal', 'An accident that left her in a coma', 'Having a baby'], c: 2 },
+      { q: 'Growing up, how did people get new clothes?', o: ['Online', 'In shopping centres', 'Made to order by local artisans', 'From second-hand shops'], c: 2 },
+      { q: 'What does she say about her grandmother?', o: ['She made all her clothes', 'She wore the same dresses at 102 as at 50', 'She worked in fashion', 'She never bought clothes'], c: 1 }
+    ],
+    vocab: [['retail therapy', 'ir de compras para sentirse mejor', 'Online shopping is retail therapy without leaving the house.'], ['overconsumption', 'consumo excesivo', 'This waste is rooted in overconsumption.'], ['to be rooted in', 'tener su origen en', 'The problem is rooted in overproduction.'], ['made to order', 'hecho por encargo', 'Our clothes were made to order.'], ['to pass down', 'pasar (a la siguiente generación)', 'At the end, we pass it down to someone else.'], ['impulse purchase', 'compra impulsiva', 'A new outfit was not an impulse purchase.']],
+    sum: 'Explain how buying clothes in Senegal was different from online shopping today.' },
+  { slug: 'amy_powney_how_to_fix_fashion_and_protect_the_planet', title: 'How to fix fashion and protect the planet (parte 2)', who: 'Amy Powney', acc: 'británico', lvl: 'B2', from: '3:29', to: '6:27',
+    why: 'La charla de tu diagnóstico, pero el tramo que no viste. Así compruebas cuánto entiendes ahora.',
+    qs: [
+      { q: 'According to her, the idea of "faster and cheaper" has made us…', o: ['richer', 'lose connection to our clothes', 'buy better quality', 'care more about the planet'], c: 1 },
+      { q: 'What does a clothing label NOT tell you?', o: ['Where it was made', 'The size', 'How it was spun, woven, dyed and finished', 'The price'], c: 2 },
+      { q: 'What percentage of people working in the industry are female?', o: ['30 %', '50 %', '70 %', '90 %'], c: 2 },
+      { q: 'One garment you are wearing could have travelled through…', o: ['two countries', 'five countries', 'ten countries', 'twenty countries'], c: 1 },
+      { q: 'How did she change her design process?', o: ['She designs first and finds suppliers later', 'She starts with sustainable, traceable supply chains', 'She only uses polyester', 'She stopped designing'], c: 1 },
+      { q: 'On her brand\'s online store, customers can also filter by…', o: ['price', 'attribute or material', 'country', 'designer'], c: 1 }
+    ],
+    vocab: [['supply chain', 'cadena de suministro', 'We start with a traceable supply chain.'], ['living wage', 'salario digno', 'Most workers are not paid a living wage.'], ['afterthought', 'algo secundario, de última hora', 'How it was made was almost an afterthought.'], ['non-negotiables', 'innegociables', 'I set my non-negotiables.'], ['benchmark', 'referencia, estándar', 'It was designed as a benchmark for my team.'], ['disposable', 'desechable', 'We treat them as disposable and cheap.']],
+    sum: 'What did Amy Powney change in her brand, and why does she think it is still not enough?' },
+  { slug: 'amy_cuddy_your_body_language_may_shape_who_you_are', title: 'Your body language may shape who you are', who: 'Amy Cuddy', acc: 'americano', lvl: 'B2', from: '0:00', to: '3:10',
+    why: 'Una de las charlas más vistas de la historia de TED, y muy útil antes de una entrevista.',
+    qs: [
+      { q: 'What does her "free no-tech life hack" require?', o: ['Sleeping more', 'Changing your posture for two minutes', 'Smiling more', 'Speaking slowly'], c: 1 },
+      { q: 'At the start, what does she ask the audience to do?', o: ['Stand up', 'Check what they are doing with their body', 'Shake hands', 'Close their eyes'], c: 1 },
+      { q: 'What happens in the video clip she shows?', o: ['A perfect handshake', 'An awkward handshake moment', 'A speech', 'An interview'], c: 1 },
+      { q: 'Judging doctors\' niceness in 30-second silent clips predicts…', o: ['their salary', 'whether they will be sued', 'how good they are', 'how many patients they have'], c: 1 },
+      { q: 'Judging politicians\' faces for one second predicts what percentage of election results?', o: ['30 %', '50 %', '70 %', '90 %'], c: 2 },
+      { q: 'Using emoticons well in online negotiations can…', o: ['make you look unprofessional', 'help you claim more value', 'end the negotiation', 'make people angry'], c: 1 }
+    ],
+    vocab: [['posture', 'postura', 'Change your posture for two minutes.'], ['to hunch', 'encorvarse', 'Maybe you\'re hunching right now.'], ['awkward', 'incómodo, torpe', 'It was a very awkward handshake.'], ['to tweak', 'ajustar un poco', 'Tweak your posture a little bit.'], ['sweeping judgements', 'juicios generalizados', 'We make sweeping judgements from body language.'], ['to be sued', 'ser demandado', 'Will that doctor be sued?']],
+    sum: 'According to Amy Cuddy, why does body language matter? Give two examples from the talk.' },
+  { slug: 'joon_silverstein_luxury_not_landfill_the_waste_free_future_of_fashion', title: 'Luxury, not landfill — the waste-free future of fashion', who: 'Joon Silverstein', acc: 'americano', lvl: 'B2+', from: '0:00', to: '3:20',
+    why: 'Una directiva de una gran marca de lujo hablando de negocio y sostenibilidad: vocabulario de empresa.',
+    qs: [
+      { q: '"In nature, there is no…"', o: ['plastic', 'waste', 'luxury', 'fashion'], c: 1 },
+      { q: 'Which example of useful waste does she give?', o: ['Plastic bags', 'Disposable diapers and syringes', 'Paper cups', 'Fast fashion'], c: 1 },
+      { q: 'By 2050, there may be more plastic in the oceans than…', o: ['water', 'fish', 'boats', 'coral'], c: 1 },
+      { q: 'How much has fashion consumption increased in the past 20 years?', o: ['40 %', '100 %', '200 %', '400 %'], c: 3 },
+      { q: 'What percentage of materials end up incinerated or in landfill?', o: ['15 %', '38 %', '50 %', '85 %'], c: 3 },
+      { q: 'Which company does she work for?', o: ['Gucci', 'Coach', 'Zara', 'Nike'], c: 1 }
+    ],
+    vocab: [['to jeopardise', 'poner en peligro', 'Space waste is jeopardising future missions.'], ['relentless', 'implacable, sin descanso', 'The relentless production of new materials.'], ['greenhouse gases', 'gases de efecto invernadero', 'It accounts for 38% of greenhouse gases.'], ['to account for', 'representar (un %)', 'Materials account for 38% of emissions.'], ['linear system', 'sistema lineal (usar y tirar)', 'This linear system cannot continue.'], ['resale', 'reventa', 'Some brands offer resale programmes.']],
+    sum: 'Explain in your own words why fashion is "an industry built on waste".' },
+  { slug: 'karinna_grant_what_s_the_point_of_digital_fashion', title: "What's the point of digital fashion?", who: 'Karinna Grant', acc: 'británico', lvl: 'C1', from: '0:00', to: '3:23',
+    why: 'Más rápido y con vocabulario avanzado de moda y negocio. Tu reto de nivel C1.',
+    qs: [
+      { q: 'What percentage of our wardrobe do we actually wear?', o: ['10 %', '20 %', '50 %', '80 %'], c: 1 },
+      { q: 'Digital fashion is made of…', o: ['recycled materials', 'pixels rather than threads', 'plastic', 'vintage clothes'], c: 1 },
+      { q: 'What are "phygitals"?', o: ['Physical and digital versions you buy together', 'Clothes for sport', 'Digital shops', 'Gaming consoles'], c: 0 },
+      { q: 'The Gucci Roblox handbag resold for…', o: ['20 dollars', '4,000 dollars, more than the physical one', '50,000 dollars', 'less than the original'], c: 1 },
+      { q: 'When does she think digital fashion will go mainstream?', o: ['Next year', 'Within the next five years', 'By 2050', 'Never'], c: 1 },
+      { q: 'Why did she fall in love with digital fashion?', o: ['Because she loves gaming', 'Because she loves vintage fashion and fashion history', 'Because it\'s cheap', 'Because of social media'], c: 1 }
+    ],
+    vocab: [['to spark joy', 'hacer feliz (Marie Kondo)', 'Check which items spark joy.'], ['mainstream', 'de masas, generalizado', 'When it goes mainstream, it will change fashion.'], ['to retail for', 'venderse en tienda por', 'More than the physical one retails for.'], ['price point', 'nivel de precio', 'They are selling at surprising price points.'], ['painstakingly', 'con muchísimo cuidado', 'The jacket was painstakingly digitised.'], ['deep pockets', 'mucho dinero', 'If your pockets are deep enough…']],
+    sum: 'Would you buy digital fashion? Explain why or why not, using two ideas from the talk.' }
 ];
-const NEW_SHOWS = [
-  { t: 'Ted Lasso', d: 'Comedia con acento británico y americano mezclados. Ideal para Londres.' },
-  { t: 'Emily in Paris', d: 'Moda y marketing, inglés americano claro.' },
-  { t: 'The Devil Wears Prada (película)', d: 'Moda y el mundo de una revista. Vocabulario de la industria.' },
-  { t: 'How I Met Your Mother', d: 'El "siguiente Friends": mismo estilo, diálogos nuevos.' },
-  { t: 'Brooklyn Nine-Nine', d: 'Episodios cortos, ritmo rápido, mucho humor de oficina.' }
-];
-
-// ---------- LISTENING NUEVO (lo que entrena tu oído de verdad) ----------
-const LISTEN_SOURCES = [
-  { t: 'BBC Learning English · 6 Minute English', lvl: 'B1–B2', d: 'Episodios de 6 min con transcripción. Tu punto de partida.', url: 'https://www.bbc.co.uk/learningenglish/english/features/6-minute-english' },
-  { t: 'TED · charlas de moda', lvl: 'B2–C1', d: 'Con transcripción. Empieza por la de Amy Powney (la del diagnóstico).', url: 'https://www.ted.com/topics/fashion' },
-  { t: 'TED · charlas de negocio y datos', lvl: 'B2–C1', d: 'Para vocabulario de entrevistas.', url: 'https://www.ted.com/topics/business' },
-  { t: 'BBC Learning English · The English We Speak', lvl: 'B1–B2', d: '3 minutos sobre una expresión coloquial británica.', url: 'https://www.bbc.co.uk/learningenglish/english/features/the-english-we-speak' }
-];
-const LISTEN_METHOD = [
-  '1.ª escucha sin texto: ¿qué has entendido? Apúntalo en 1 frase.',
-  '2.ª escucha sin texto: intenta pillar los números y los nombres.',
-  '3.ª escucha leyendo la transcripción: marca lo que NO oíste.',
-  'Las 3 palabras o frases nuevas más útiles → a tus tarjetas.',
-  'Repite en voz alta 2–3 frases imitando su ritmo (shadowing).'
+const LISTEN_STEPS = [
+  'Mira el tramo indicado <b>sin subtítulos</b>. Puedes verlo 2 veces como máximo.',
+  'Responde las preguntas sin volver a ponerlo.',
+  'Vuelve a verlo con <b>subtítulos en inglés</b> (botón CC del vídeo) y fíjate en lo que se te escapó.',
+  'Añade el vocabulario a tus tarjetas y resúmelo en voz alta en 30–60 segundos.'
 ];
 
 // ---------- HITOS SEMANALES (medibles) ----------
 const MILESTONES = [
   { w: 1, t: 'Diagnóstico completo y grabación del día 1', k: ['Speaking del diagnóstico grabado y enviado', '20 tarjetas empezadas', 'Tell me about yourself v1 escrito'] },
-  { w: 2, t: 'Fuera los calcos', k: ['Calcos y since/for con ≥80 % en el drill', 'Tell me about yourself dicho en 90 s sin leer', '3 listenings de 6 Minute English'] },
-  { w: 3, t: 'Primeras respuestas de entrevista', k: ['5 respuestas de entrevista escritas y corregidas', 'Shadowing con media ≥75 %', 'Friends etapa 1 cumplida'] },
+  { w: 2, t: 'Fuera los calcos', k: ['Calcos y since/for con ≥80 % en el drill', 'Tell me about yourself dicho en 90 s sin leer', '2 lecciones de vídeo hechas'] },
+  { w: 3, t: 'Primeras respuestas de entrevista', k: ['5 respuestas de entrevista escritas y corregidas', 'Shadowing con media ≥75 %', '4 lecciones de vídeo hechas'] },
   { w: 4, t: 'RE-TEST 1 + grabación del día 30', k: ['Re-test 1 hecho', 'Listening sube medio nivel (objetivo B1)', 'Compara día 1 vs día 30'] },
-  { w: 5, t: 'Hablar sin guion', k: ['3 respuestas STAR dichas sin leer', '1 TED entera con el método', 'Friends etapa 2'] },
+  { w: 5, t: 'Hablar sin guion', k: ['3 respuestas STAR dichas sin leer', 'Todas las lecciones de vídeo con ≥70 %'] },
   { w: 6, t: 'Fluidez', k: ['≥100 palabras/min en speaking libre', '10 respuestas de entrevista preparadas', 'Errores -ing y concordancia ≥85 %'] },
   { w: 7, t: 'Entrevista técnica', k: ['Responder 4 preguntas de tu track (data o buying) en voz alta', '120 tarjetas en repaso'] },
   { w: 8, t: 'RE-TEST 2 + simulacro de entrevista', k: ['Re-test 2 hecho', 'Simulacro de 20 min con la sesión de inglés', 'Envía 2–3 candidaturas reales'] },
-  { w: 9, t: 'Entrevistas reales', k: ['15 preguntas preparadas', 'Speaking libre ≥110 palabras/min', 'Friends etapa 3'] },
+  { w: 9, t: 'Entrevistas reales', k: ['15 preguntas preparadas', 'Speaking libre ≥110 palabras/min', 'Vídeos de nivel C1 con ≥70 %'] },
   { w: 10, t: 'Pulir', k: ['Preguntas para el entrevistador preparadas', 'Cover letter final corregida'] },
   { w: 11, t: 'Presión', k: ['2 simulacros con preguntas sorpresa', '20 preguntas sin bloquearte'] },
   { w: 12, t: 'RE-TEST 3 · LISTA PARA ENTREVISTAS', k: ['Re-test 3', 'Grabación día 84 vs día 1', 'Te presentas a ofertas sin echarte atrás'] }
@@ -474,7 +528,7 @@ const MILESTONES = [
 const SPEAK_IDEAS = [
   { t: 'Monólogo de 2 minutos', d: 'Elige una pregunta, pon el temporizador y habla sin parar. Si te bloqueas, di "Let me think…" y sigue. La app te dice palabras/minuto y muletillas.' },
   { t: 'Narra tu vida en voz alta', d: 'Mientras cocinas o te vistes, describe lo que haces: "Now I\'m chopping the onions…". 5 minutos al día y el inglés se vuelve automático.' },
-  { t: 'Shadowing de Friends', d: 'Te sabes los diálogos: pon una escena, para tras cada frase y repítela con la misma entonación. Es la mejor forma de mejorar ritmo y pronunciación.' },
+  { t: 'Shadowing de tus vídeos', d: 'Pon un tramo de una de tus charlas, pausa tras cada frase y repítela con la misma entonación. Es la mejor forma de mejorar ritmo y pronunciación.' },
   { t: 'Notas de voz a ti misma', d: 'En vez de escribir la lista de la compra o tus planes, mándate una nota de voz en inglés.' },
   { t: 'Explica un TikTok', d: 'Cuando veas un TikTok que te guste, resúmelo en voz alta en inglés en 30 segundos. Cambias scroll por práctica.' },
   { t: 'Entrevista simulada con la app', d: 'Modo Entrevista: la app te hace la pregunta en voz alta (también entrenas el oído) y tú respondes como si fuera real.' },
