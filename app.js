@@ -19,6 +19,8 @@ const KEY = 'amy-english-v2';
 const fresh = () => ({ accent: 'en-GB', rate: 0.95, track: 'both', start: START, days: {}, cards: {}, mine: [], err: {}, itemMiss: {}, shadow: {}, speak: [], tests: [], grades: [], answers: {}, prepared: {}, ms: {}, videos: {}, srBroken: false });
 let S;
 try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = fresh(); }
+const OLD_SLUGS = ['julian_treasure_how_to_speak_so_that_people_want_to_listen', 'diarra_bousso_how_to_choose_clothes_for_longevity_not_the_landfill', 'amy_powney_how_to_fix_fashion_and_protect_the_planet', 'amy_cuddy_your_body_language_may_shape_who_you_are', 'joon_silverstein_luxury_not_landfill_the_waste_free_future_of_fashion', 'karinna_grant_what_s_the_point_of_digital_fashion'];
+Object.keys(S.videos || {}).forEach(k => { if (/^\d+$/.test(k) && OLD_SLUGS[k]) { S.videos[OLD_SLUGS[k]] = S.videos[k]; delete S.videos[k]; } });
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar'); } };
 const today = () => dk();
 const day = (k = today()) => S.days[k] || (S.days[k] = { done: {}, min: 0 });
@@ -102,7 +104,12 @@ function say(text, rate = S.rate) {
   const u = new SpeechSynthesisUtterance(text); u.lang = S.accent; u.rate = rate;
   const v = voices.find(v => v.lang.replace('_', '-') === S.accent && /natural|enhanced|premium|google/i.test(v.name)) || voices.find(v => v.lang.replace('_', '-') === S.accent) || voices.find(v => v.lang.startsWith('en'));
   if (v) u.voice = v;
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
+  u.volume = 1;
+  const sy = speechSynthesis;
+  if (sy.speaking || sy.pending) sy.cancel(); // en iPhone, cancelar sin necesidad bloquea la voz
+  sy.speak(u);
+  if (!voices.length) loadVoices();
+  if (IOS && !S.ttsTip) { S.ttsTip = true; save(); toast('¿No suena? Quita el modo silencio del iPhone y sube el volumen'); }
 }
 const SRC = window.SpeechRecognition || window.webkitSpeechRecognition;
 // En iPhone el reconocimiento de voz de la web falla (sobre todo con la app instalada).
@@ -195,8 +202,15 @@ const idb = () => new Promise((res, rej) => { const r = indexedDB.open('amy-engl
 async function recPut(o) { const d = await idb(); return new Promise((res, rej) => { const tx = d.transaction('recs', 'readwrite'); tx.objectStore('recs').put(o); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
 async function recAll() { const d = await idb(); return new Promise((res, rej) => { const q = d.transaction('recs').objectStore('recs').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
 async function recDel(id) { const d = await idb(); return new Promise(res => { const tx = d.transaction('recs', 'readwrite'); tx.objectStore('recs').delete(id); tx.oncomplete = res; }); }
-let MR = null, MRt0 = 0, MRtimer = null;
-async function recStart(label) {
+let MR = null, MRt0 = 0, MRtimer = null, MRctx = null;
+const LAST = {};       // última grabación de cada pantalla
+const REC_CACHE = {};  // grabaciones ya cargadas, para poder compartirlas al instante
+const extOf = mime => ({ 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3' })[mime] || 'm4a';
+function cacheRec(r) {
+  const blob = r.blob || new Blob([r.buf], { type: r.type || 'audio/mp4' });
+  return REC_CACHE[r.id] = { id: r.id, blob, mime: (blob.type || 'audio/mp4').split(';')[0], secs: r.secs || 0, prompt: r.prompt || r.label || '', ctx: r.ctx, date: r.date, day: r.day, label: r.label, url: URL.createObjectURL(blob) };
+}
+async function recStart(label, ctx = 'free', prompt = label) {
   if (!navigator.mediaDevices || !window.MediaRecorder) { toast('Este navegador no permite grabar audio. Actualiza el iPhone o usa Safari.'); return; }
   let st;
   try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); }
@@ -212,19 +226,47 @@ async function recStart(label) {
         const blob = new Blob(chunks, { type: mime });
         if (!blob.size) throw new Error('vacía');
         // Guardamos los bytes (no el Blob): en iPhone es lo más fiable
-        await recPut({ id: Date.now(), date: today(), day: dayNum(), label, secs: Math.round((Date.now() - MRt0) / 1000), type: mime, buf: await blob.arrayBuffer() });
-        markDone('speak'); toast('✓ Grabación guardada en «Antes y después»');
+        const rec = { id: Date.now(), date: today(), day: dayNum(), label, prompt, ctx, secs: Math.round((Date.now() - MRt0) / 1000), type: mime, buf: await blob.arrayBuffer() };
+        await recPut(rec);
+        LAST[ctx] = cacheRec(rec);
+        if (ctx.startsWith('d1-')) { S.d1 = S.d1 || {}; S.d1[ctx] = true; }
+        markDone('speak'); save(); toast('✓ Grabación guardada');
       } catch (e) { toast('No se pudo guardar la grabación (' + (e.message || e.name) + ')'); }
-      render();
+      MRctx = null; render();
     };
-    m.start(1000); MR = m; MRt0 = Date.now();
+    m.start(1000); MR = m; MRctx = ctx; MRt0 = Date.now();
     MRtimer = setInterval(() => { const el = $('#rtimer'); if (el) el.textContent = clock((Date.now() - MRt0) / 1000); }, 500);
     render();
   } catch (e) { st.getTracks().forEach(t => t.stop()); toast('No se pudo empezar a grabar (' + e.name + ')'); }
 }
 function recStop() { if (MR && MR.state !== 'inactive') MR.stop(); MR = null; }
-const recBtn = label => MR ? `<button class="btn warn full" data-act="recstop">⏹ Parar y guardar · <span id="rtimer">0:00</span></button>`
-  : `<button class="btn ghost full" data-act="recstart" data-l="${esc(label)}">⏺ Grabar audio (antes y después)</button>`;
+// Las instrucciones para que una IA escuche el audio entero y corrija de verdad
+const aiPrompt = q => `Eres mi profesora de inglés. Soy española, tengo un nivel B1 y me estoy preparando para entrevistas de trabajo en Londres (puestos de data y de buying & merchandising en moda).
+
+Te adjunto un audio mío respondiendo a esta pregunta: "${q}"
+
+Escucha el audio entero tal cual suena (no te bases en una transcripción automática) y corrígeme en español, con este formato:
+1. Lo que dije, palabra por palabra, tal y como suena. Marca lo que no se entienda.
+2. Pronunciación: las palabras y sonidos que pronuncio mal, cómo se dicen bien y un truco para cada uno.
+3. Gramática y conjugaciones: cada error, la forma correcta y por qué.
+4. Vocabulario y expresiones: lo que suena poco natural o traducido del español, y cómo lo diría un nativo.
+5. Fluidez y entonación: ritmo, pausas, muletillas.
+6. Mi respuesta mejorada, manteniendo mis ideas, para practicarla en voz alta.
+7. Mi nivel CEFR estimado en speaking y las 3 cosas que más me harían subir.
+
+Fíjate especialmente en mis errores típicos: calcos del español (I am agree, depends of, contact with me), present perfect con since/for, -ing después de preposición (looking forward to meeting), people is / there was + plural, y artículos.`;
+const aiButtons = id => `<p class="muted" style="margin:10px 0 6px">Para que una IA <b>escuche tu audio entero</b> y te corrija todo, pronunciación incluida:</p>
+  <div class="row"><button class="btn small" data-act="aicopy" data-id="${id}">1 · Copiar instrucciones</button><button class="btn small" data-act="aishare" data-id="${id}">2 · Enviar el audio</button></div>
+  <p class="muted" style="margin-top:6px">Envíalo a <b>Gemini</b> y pega las instrucciones en el mismo mensaje. <a href="#speak/ia">Ver paso a paso</a></p>`;
+function recBox(prompt, ctx, label = prompt + ' · día ' + dayNum()) {
+  if (MR && MRctx === ctx) return `<button class="btn warn full" data-act="recstop">⏹ Parar y guardar · <span id="rtimer">0:00</span></button><p class="rec" style="text-align:center;margin-top:6px">● Grabando… habla con naturalidad</p>`;
+  const L = LAST[ctx];
+  return (L ? `<div class="recdone"><b>✓ Grabado · ${clock(L.secs)}</b><audio controls preload="metadata" src="${L.url}"></audio>${aiButtons(L.id)}</div>` : '') +
+    `<button class="btn ${L ? 'ghost ' : ''}full" style="margin-top:10px" data-act="recstart" data-l="${esc(label)}" data-c="${esc(ctx)}" data-p="${esc(prompt)}" ${MR ? 'disabled' : ''}>🎙️ ${L ? 'Grabar otra vez' : 'Grabar mi respuesta'}</button>`;
+}
+const dictBox = (prompt, ctx) => `<details class="dictd"><summary>Opcional: medir palabras/minuto con el dictado</summary><div>${speakBox(prompt, ctx)}</div></details>`;
+// Al abrir la app, recupera las grabaciones guardadas
+recAll().then(rs => { rs.sort((a, b) => a.id - b.id).forEach(r => { const c = cacheRec(r); if (r.ctx) LAST[r.ctx] = c; if (r.ctx && r.ctx.startsWith('d1-')) { S.d1 = S.d1 || {}; S.d1[r.ctx] = true; } }); render(); }).catch(() => { });
 
 // ================= router =================
 const ROUTES = {
@@ -249,8 +291,8 @@ function render() {
 window.addEventListener('hashchange', () => { const prev = R.r; if (SP && SP.running) speakStop(); if (prev !== parse().r || parse().r === 'video') { DR = null; CS = null; SIMS = null; VQ = {}; } render(); window.scrollTo(0, 0); });
 
 // ================= HOY =================
-const vidDone = i => S.videos[i] && S.videos[i].score != null;
-function nextVideo() { const i = VIDEOS.findIndex((_, k) => !vidDone(k)); if (i >= 0) return i; let w = 0; VIDEOS.forEach((_, k) => { if (S.videos[k].score < S.videos[w].score) w = k; }); return w; }
+const vidDone = slug => S.videos[slug] && S.videos[slug].score != null;
+function nextVideo() { const p = vidPool(); return p.find(v => !vidDone(v.slug)) || p.slice().sort((a, b) => S.videos[a.slug].score - S.videos[b.slug].score)[0]; }
 function speakPromptToday() {
   const n = dayNum();
   if (n % 2) { const qs = trackQs(); return { p: qs[Math.floor(n / 2) % qs.length].q, why: 'pregunta de entrevista del día' }; }
@@ -262,15 +304,16 @@ function vHoy() {
   const sub = {
     cards: due ? due + ' para repasar + nuevas' : 'Palabras nuevas de hoy',
     drill: 'Hoy: ' + fe.map(e => e.t).join(' + '),
-    listen: (vidDone(nv) ? 'Repaso: ' : 'Vídeo: ') + VIDEOS[nv].title + ' (' + VIDEOS[nv].who + ')',
+    listen: (vidDone(nv.slug) ? 'Repaso ' : 'Vídeo ') + nv.lvl + ': ' + nv.title + ' (' + nv.who + ')',
     shadow: '5 frases · ' + SHADOW[dayNum() % SHADOW.length].g,
     speak: '«' + sp.p + '»'
   };
-  const missingSpeak = DIAGNOSIS.skills.speaking == null;
+  const missingSpeak = DIAGNOSIS.skills.speaking == null, d1done = S.d1 && S.d1['d1-0'] && S.d1['d1-1'];
   return `
   <div class="hero"><div><div class="muted">Día ${dayNum()} · Semana ${weekNum()} de 12</div><h2>${n === 5 ? '¡Hoy ya está! 🔥' : n ? 'Vas por ' + n + ' de 5' : 'Tu plan de hoy'}</h2></div>
     <div class="ring" style="--p:${n * 20}"><b>${n}/5</b></div></div>
-  ${missingSpeak ? `<div class="card hi"><h2>🎙️ Falta tu speaking del diagnóstico</h2><p>Graba tus dos respuestas del día 1 (también quedan como tu "antes"):</p><a class="btn full" href="#speak/dia1">Hacerlo ahora</a></div>` : ''}
+  ${missingSpeak && !d1done ? `<div class="card hi"><h2>🎙️ Falta tu speaking del diagnóstico</h2><p>Graba tus dos respuestas del día 1 (también quedan como tu "antes"):</p><a class="btn full" href="#speak/dia1">Hacerlo ahora</a></div>` : ''}
+  ${missingSpeak && d1done && !S.d1seen ? `<div class="card"><h2>✓ Speaking del diagnóstico grabado</h2><p class="muted">Mándalo a corregir a Gemini con los botones de cada grabación y apunta el nivel que te dé en Progreso (o pásamelo).</p><div class="row"><a class="btn small" href="#speak/dia1">Ver mis grabaciones</a><button class="btn ghost small" data-act="d1seen">Ya está</button></div></div>` : ''}
   ${rt ? `<div class="card hi"><h2>📈 Toca ${rt.title}</h2><p class="muted">35 minutos. Hoy cuenta como tu día completo.</p><a class="btn full" href="#test/${rt.id}">Empezar re-test</a></div>` : ''}
   <div class="card"><div class="row sp"><h2>45 min activos</h2><span class="muted">${d.min} min hechos</span></div>
     ${Object.entries(BLOCKS).map(([id, b]) => `<div class="task"><button class="check ${d.done[id] ? 'on' : ''}" data-act="toggle" data-id="${id}" aria-label="Marcar ${b.n}">${d.done[id] ? '✓' : ''}</button>
@@ -289,7 +332,7 @@ function vPractica() {
     <a class="tile" href="#drill"><span class="i">🎯</span><b>Tus errores</b><span>Hoy: ${esc(fe[0].t)}</span></a>
     <a class="tile" href="#vocab"><span class="i">🗂️</span><b>Tarjetas</b><span>${dueCards().length} para repasar</span></a>
     <a class="tile" href="#shadow"><span class="i">🗣️</span><b>Shadowing</b><span>Escucha, repite, puntuación</span></a>
-    <a class="tile" href="#listen"><span class="i">🎧</span><b>Listening</b><span>${VIDEOS.filter((_, i) => vidDone(i)).length}/${VIDEOS.length} vídeos hechos</span></a>
+    <a class="tile" href="#listen"><span class="i">🎧</span><b>Listening</b><span>${VIDS.filter(v => vidDone(v.slug)).length}/${VIDS.length} vídeos · B1 a C2</span></a>
     <a class="tile" href="#errores"><span class="i">🗺️</span><b>Mapa de errores</b><span>Reglas y dominio</span></a>
     <a class="tile" href="#speak"><span class="i">🎙️</span><b>Hablar</b><span>Monólogo + detector</span></a>
   </div>
@@ -414,63 +457,78 @@ function vShadow(a) {
 
 // ---------- listening: vídeos elegidos con preguntas ----------
 let VQ = {}; // respuestas en curso del vídeo abierto
+const LV_ORDER = { B1: 0, 'B1+': 1, B2: 2, 'B2+': 3, C1: 4, 'C1+': 5, C2: 6 };
+const VIDS = VIDEOS.slice().sort((a, b) => LV_ORDER[a.lvl] - LV_ORDER[b.lvl]);
+const lvGroup = v => v.lvl.slice(0, 2);
+const vidPool = () => S.lvl && S.lvl !== 'all' ? VIDS.filter(v => lvGroup(v) === S.lvl) : VIDS;
+const lvChips = () => `<div class="chips">${[['all', 'Todos'], ['B1', 'B1'], ['B2', 'B2'], ['C1', 'C1'], ['C2', 'C2']].map(([k, n]) => `<button class="chip ${(S.lvl || 'all') === k ? 'on' : ''}" data-act="lvl" data-k="${k}">${n}${k !== 'all' ? ' · ' + VIDS.filter(v => lvGroup(v) === k).length : ''}</button>`).join('')}</div>`;
 function vListen() {
-  const nv = nextVideo(), done = VIDEOS.filter((_, i) => vidDone(i)), scores = VIDEOS.map((_, i) => vidDone(i) ? S.videos[i].first : null).filter(x => x != null);
-  return `<div class="card hi"><span class="tag">${vidDone(nv) ? 'para repasar' : 'el siguiente'}</span><h2 style="margin-top:8px">${esc(VIDEOS[nv].title)}</h2><p class="muted">${esc(VIDEOS[nv].who)} · acento ${esc(VIDEOS[nv].acc)} · ${VIDEOS[nv].lvl} · del ${VIDEOS[nv].from} al ${VIDEOS[nv].to}</p><a class="btn full" href="#video/${nv}">Empezar</a></div>
+  const nv = nextVideo(), pool = vidPool(), done = pool.filter(v => vidDone(v.slug)), scores = VIDS.filter(v => vidDone(v.slug)).sort((a, b) => S.videos[a.slug].date < S.videos[b.slug].date ? -1 : 1).map(v => S.videos[v.slug].first);
+  return `<p class="muted">Elige el nivel del audio:</p>${lvChips()}
+  <div class="card hi"><span class="tag">${vidDone(nv.slug) ? 'para repasar' : 'el siguiente'} · ${nv.lvl}</span><h2 style="margin-top:8px">${esc(nv.title)}</h2><p class="muted">${esc(nv.who)} · acento ${esc(nv.acc)} · del ${nv.from} al ${nv.to}</p><a class="btn full" href="#video/${nv.slug}">Empezar</a></div>
+  <div class="card"><h2>${S.lvl && S.lvl !== 'all' ? 'Vídeos ' + S.lvl : 'Todos los vídeos'} · ${done.length}/${pool.length} hechos</h2>${pool.map(v => `<a class="wl link row sp" href="#video/${v.slug}"><span><b>${esc(v.title)}</b><br><span class="muted">${esc(v.who)} · ${v.lvl} · acento ${esc(v.acc)}</span></span><span class="tag ${vidDone(v.slug) && S.videos[v.slug].score < 70 ? 'w' : ''}">${vidDone(v.slug) ? S.videos[v.slug].score + '%' : 'nuevo'}</span></a>`).join('')}</div>
+  ${scores.length > 1 ? `<div class="card"><h2>Tu comprensión (1.ª vez, por orden)</h2>${spark(scores, 100)}</div>` : ''}
   <div class="card"><h2>Cómo se hace (12 min)</h2><ol>${LISTEN_STEPS.map(m => `<li>${m}</li>`).join('')}</ol>
-    <p class="muted">Los vídeos van de más fácil a más difícil. Cada semana te pondré nuevos desde la sesión de inglés.</p></div>
-  ${scores.length > 1 ? `<div class="card"><h2>Tu comprensión (1.ª vez)</h2>${spark(scores, 100)}</div>` : ''}
-  <div class="card"><h2>Tus vídeos · ${done.length}/${VIDEOS.length}</h2>${VIDEOS.map((v, i) => `<a class="wl link row sp" href="#video/${i}"><span><b>${esc(v.title)}</b><br><span class="muted">${esc(v.who)} · ${v.lvl}</span></span><span class="tag ${vidDone(i) && S.videos[i].score < 70 ? 'w' : ''}">${vidDone(i) ? S.videos[i].score + '%' : 'nuevo'}</span></a>`).join('')}</div>`;
+    <p class="muted">Cada semana te pondré vídeos nuevos desde la sesión de inglés.</p></div>`;
 }
 function vVideo(a) {
-  const i = a === '' ? nextVideo() : +a, v = VIDEOS[i]; if (!v) return '<p>No existe.</p>';
-  const st = S.videos[i], checked = st && st.ans;
+  const v = a === '' ? nextVideo() : VIDS.find(x => x.slug === a); if (!v) return '<p>No existe.</p>';
+  const st = S.videos[v.slug], checked = st && st.ans;
   if (checked && !Object.keys(VQ).length) VQ = { ...st.ans };
   const qs = v.qs.map((q, k) => `<div class="card"><p class="q">${k + 1}. ${esc(q.q)}</p>${[...q.o, 'No lo sé'].map((o, oi) => { const val = oi === q.o.length ? -1 : oi; let cls = VQ[k] === val ? 'sel' : ''; if (checked) cls = val === q.c ? 'good' : VQ[k] === val ? 'bad' : ''; return `<button class="opt ${cls} ${val === -1 ? 'idk' : ''}" data-act="vans" data-q="${k}" data-v="${val}" ${checked ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>`).join('');
   const all = v.qs.every((_, k) => VQ[k] !== undefined);
   return `<div class="card"><div class="row sp"><span class="tag">${v.lvl} · acento ${esc(v.acc)}</span>${st && st.score != null ? `<b>${st.score}%</b>` : ''}</div>
     <h2 style="margin-top:8px">${esc(v.title)}</h2><p class="muted">${esc(v.who)} · ${esc(v.why)}</p>
-    <div class="video"><iframe src="https://embed.ted.com/talks/${v.slug}" title="${esc(v.title)}" allow="autoplay; fullscreen; encrypted-media" allowfullscreen loading="lazy"></iframe></div>
+    <div class="video"><iframe src="https://embed.ted.com/talks/${v.slug}" title="${esc(v.title)}" allow="autoplay; fullscreen; encrypted-media" loading="lazy"></iframe></div>
     <p class="hl">▶ Mira <b>del ${v.from} al ${v.to}</b> sin subtítulos (2 veces como máximo) y responde.</p>
     <a class="go" href="https://www.ted.com/talks/${v.slug}" target="_blank" rel="noopener">¿No carga? Ábrelo en TED ↗</a></div>
   ${qs}
   ${checked ? `<div class="card hi"><h2>${st.score >= 80 ? '¡Muy bien! ' : st.score >= 50 ? 'Bien. ' : 'Normal al principio. '}${st.score}%</h2>
       <p>Ahora vuelve a verlo con <b>subtítulos en inglés</b> (botón CC) y busca las respuestas que fallaste.</p>
-      <button class="btn ghost small" data-act="vredo" data-i="${i}">Repetir preguntas</button></div>
+      <button class="btn ghost small" data-act="vredo" data-s="${v.slug}">Repetir preguntas</button></div>
     <div class="card"><h2>Vocabulario clave</h2>${v.vocab.map(([en, es, ex]) => `<div class="wl"><b>${esc(en)}</b> — ${esc(es)} <button class="mini" data-act="say" data-t="${esc(en + '. ' + ex)}">🔊</button><br><span class="muted"><i>${esc(ex)}</i></span></div>`).join('')}
-      <button class="btn small" style="margin-top:8px" data-act="vvocab" data-i="${i}">＋ Añadir a mis tarjetas</button></div>
+      <button class="btn small" style="margin-top:8px" data-act="vvocab" data-s="${v.slug}">＋ Añadir a mis tarjetas</button></div>
     <div class="card"><h2>Resúmelo en voz alta (30–60 s)</h2><p>${esc(v.sum)}</p><a class="btn ghost full" href="#speak/${encodeURIComponent(v.sum)}">🎙️ Ir a hablar</a></div>`
-    : `<button class="btn full" data-act="vcheck" data-i="${i}" ${all ? '' : 'disabled'}>Ver resultados</button>`}`;
+    : `<button class="btn full" data-act="vcheck" data-s="${v.slug}" ${all ? '' : 'disabled'}>Ver resultados</button>`}`;
 }
 
 // ---------- hablar ----------
 function vSpeak(a) {
+  if (a === 'ia') return `<div class="card hi"><h2>Que una IA te escuche y te corrija</h2>
+    <p>Yo (Claude) todavía no puedo escuchar archivos de audio, y el dictado del móvil «arregla» lo que dices. <b>Gemini</b> (la IA de Google, gratis) sí escucha el audio tal cual, así que puede corregirte la pronunciación de verdad.</p>
+    <ol><li>Instala la app <b>Gemini</b> en el iPhone y entra con tu cuenta personal de Google.</li>
+      <li>Graba tu respuesta aquí, en la app de inglés.</li>
+      <li>Pulsa <b>«1 · Copiar instrucciones»</b>.</li>
+      <li>Pulsa <b>«2 · Enviar el audio»</b> y elige <b>Gemini</b>. Si no aparece, elige <b>«Guardar en Archivos»</b> y luego, en Gemini, pulsa <b>＋ → Archivos</b> y elige el audio.</li>
+      <li>En el mismo mensaje de Gemini, mantén pulsado → <b>Pegar</b> las instrucciones, y envía.</li>
+      <li>Practica en voz alta la versión mejorada que te da y vuelve a grabarte.</li></ol>
+    <p class="muted">Cuando Gemini te diga tu nivel de speaking, apúntalo en Progreso → «Apuntar nota» o pásamelo en la sesión de inglés.</p></div>
+    <div class="card"><h2>Solo pronunciación</h2><p class="muted">Si quieres algo específico de pronunciación sonido a sonido, la app <b>ELSA Speak</b> es la referencia (tiene versión de pago).</p></div>`;
   if (a === 'dia1') {
     const qs = ['Tell me about yourself.', 'What do you think about fast fashion? Would you buy less?'];
-    return `<div class="card hi"><h2>Speaking del diagnóstico (día 1)</h2><p>Dos preguntas, 1 minuto cada una, sin preparar nada por escrito. Piensa 30 segundos y habla. No pasa nada si te bloqueas: es tu punto de partida.</p></div>` +
-      qs.map((q, i) => `<div class="card"><h2>${i + 1}. ${esc(q)}</h2><button class="btn ghost small" data-act="say" data-t="${esc(q)}">🔊 Oír la pregunta</button><div style="margin-top:10px">${speakBox(q, 'd1-' + i)}</div><div style="margin-top:8px">${recBtn('Día 1 · ' + q)}</div></div>`).join('') +
-      `<p class="muted">Al terminar, pulsa «Copiar» en cada respuesta y pégamelo en la sesión de inglés para darte tu nivel de speaking.</p>`;
+    return `<div class="card hi"><h2>Speaking del diagnóstico (día 1)</h2><p>Dos preguntas, 1 minuto cada una, sin preparar nada por escrito. Piensa 30 segundos y habla. Es tu punto de partida y tu «antes».</p></div>` +
+      qs.map((q, i) => `<div class="card"><h2>${i + 1}. ${esc(q)}</h2><button class="btn ghost small" data-act="say" data-t="${esc(q)}">🔊 Oír la pregunta</button><div style="margin-top:6px">${recBox(q, 'd1-' + i, 'Día 1 · ' + q)}</div></div>`).join('');
   }
   const sp = a || speakPromptToday().p, why = a ? '' : speakPromptToday().why;
   const prompts = [...new Set([speakPromptToday().p, ...trackQs().slice(0, 4).map(q => q.q), ...focusErrors().flatMap(e => e.speak)])];
   return `<div class="card"><span class="tag">${esc(why || 'elegida por ti')}</span><h2 style="margin-top:8px">${esc(sp)}</h2>
     <p class="muted">Habla 1–2 minutos sin parar. Si te bloqueas: «Let me think…», «What I mean is…», y sigue.</p>
-    ${speakBox(sp, 'free')}<div style="margin-top:8px">${recBtn(sp + ' · día ' + dayNum())}</div></div>
+    ${recBox(sp, 'free:' + sp)}${dictBox(sp, 'free')}</div>
   <div class="card"><h2>Otras preguntas</h2>${prompts.filter(p => p !== sp).slice(0, 8).map(p => `<a class="wl link" href="#speak/${encodeURIComponent(p)}">${esc(p)}</a>`).join('')}</div>
-  <a class="btn ghost full" href="#recs">🎧 Antes y después (tus grabaciones)</a>
-  ${S.speak.length > 1 ? `<div class="card" style="margin-top:14px"><h2>Palabras por minuto</h2>${spark(S.speak.filter(s => s.secs >= 30).map(s => s.wpm), 160)}<p class="muted">Media últimas 5: ${lastWpm()} · objetivo semana 6: 100</p></div>` : ''}`;
+  <a class="btn ghost full" href="#recs">🎧 Antes y después (todas tus grabaciones)</a>
+  ${S.speak.filter(s => s.secs >= 30).length > 1 ? `<div class="card" style="margin-top:14px"><h2>Palabras por minuto</h2>${spark(S.speak.filter(s => s.secs >= 30).map(s => s.wpm), 160)}<p class="muted">Media últimas 5: ${lastWpm()} · objetivo semana 6: 100</p></div>` : ''}`;
 }
 function vRecs() {
-  return `<div class="card"><p>Tu "antes y después". El día 1, el día 30, el 60 y el 84 graba lo mismo: <b>Tell me about yourself</b>. Escucharte al principio y ahora es la mejor prueba de que avanzas.</p>
-    ${recBtn('Tell me about yourself · día ' + dayNum())}</div><div id="recs"><p class="muted">Cargando…</p></div>`;
+  return `<div class="card"><p>Tu "antes y después". El día 1, el 30, el 60 y el 84 graba lo mismo: <b>Tell me about yourself</b>. Escucharte al principio y ahora es la mejor prueba de que avanzas.</p>
+    ${recBox('Tell me about yourself.', 'tmay', 'Tell me about yourself · día ' + dayNum())}</div><div id="recs"><p class="muted">Cargando…</p></div>`;
 }
 async function fillRecs() {
   const el = $('#recs'); if (!el) return;
   try {
-    const rs = (await recAll()).sort((a, b) => a.id - b.id);
+    const rs = (await recAll()).sort((a, b) => b.id - a.id);
     if (!rs.length) { el.innerHTML = '<div class="card"><p class="muted">Aún no tienes grabaciones.</p></div>'; return; }
-    el.innerHTML = rs.map(r => { const b = r.blob || new Blob([r.buf], { type: r.type }); const u = URL.createObjectURL(b); const ext = ({ mp4: 'm4a', 'x-m4a': 'm4a' })[(b.type.split('/')[1] || 'webm').split(';')[0]] || (b.type.split('/')[1] || 'webm').split(';')[0]; return `<div class="card"><div class="row sp"><b>Día ${r.day || '?'} · ${fmt(r.date)}</b><span class="muted">${r.secs ? clock(r.secs) : ''}</span></div><p class="muted">${esc(r.label)}</p><audio controls preload="none" src="${u}"></audio>
-      <div class="row"><a class="btn ghost small" href="${u}" download="amy-dia${r.day || ''}-${r.date}.${ext}">⬇ Descargar</a><button class="btn ghost small" data-act="recdel" data-id="${r.id}">Borrar</button></div></div>`; }).join('');
+    el.innerHTML = rs.map(r => { const c = REC_CACHE[r.id] || cacheRec(r); return `<div class="card"><div class="row sp"><b>Día ${r.day || '?'} · ${fmt(r.date)}</b><span class="muted">${r.secs ? clock(r.secs) : ''}</span></div><p class="muted">${esc(r.prompt || r.label)}</p><audio controls preload="metadata" src="${c.url}"></audio>
+      ${aiButtons(r.id)}<div class="row" style="margin-top:8px"><a class="btn ghost small" href="${c.url}" download="amy-dia${r.day || ''}-${r.date}.${extOf(c.mime)}">⬇ Descargar</a><button class="btn ghost small" data-act="recdel" data-id="${r.id}">Borrar</button></div></div>`; }).join('');
   } catch (e) { el.innerHTML = '<div class="card"><p class="muted">No se pueden cargar las grabaciones en este navegador.</p></div>'; }
 }
 
@@ -493,7 +551,7 @@ function vQuestion(a) {
     <textarea id="ans" rows="8" placeholder="Escríbela en inglés, como la dirías.">${esc(ans)}</textarea>
     <div class="row" style="margin-top:8px"><button class="btn small" data-act="saveans" data-i="${i}">Guardar y revisar</button><button class="btn ghost small" data-act="copy" data-t="${esc('Corrígeme esta respuesta de entrevista.\nPregunta: ' + q.q + '\n\n' + ans)}">📋 Copiar para corregir</button></div>
     <div id="ansflags">${ans ? flagsHtml(detect(ans)) : ''}</div></div>
-  <div class="card"><h2>Dila en voz alta, sin leer</h2>${speakBox(q.q, 'q' + i)}</div>
+  <div class="card"><h2>Dila en voz alta, sin leer</h2>${recBox(q.q, 'q' + i)}${dictBox(q.q, 'qd' + i)}</div>
   <label class="msrow card"><input type="checkbox" data-act="prep" data-i="${i}" ${S.prepared[i] ? 'checked' : ''}> <span><b>Preparada:</b> la digo sin leer y sin bloquearme</span></label>`;
 }
 let SIMS = null;
@@ -504,7 +562,7 @@ function vSim() {
   return `<div class="row sp"><span class="tag">Pregunta ${SIMS.i + 1}/5</span><span class="muted">Escúchala sin leerla primero</span></div>
     <div class="card"><button class="btn full" data-act="say" data-t="${esc(q.q)}">🔊 Escuchar pregunta</button>
     <details style="margin-top:10px"><summary>No la he entendido: leerla</summary><div><b>${esc(q.q)}</b><p class="muted">Tip: en una entrevista real puedes decir «Sorry, could you repeat the question?»</p></div></details>
-    <div style="margin-top:10px">${speakBox(q.q, 'sim' + SIMS.i)}</div><button class="btn ghost full" style="margin-top:10px" data-act="simnext">Siguiente pregunta →</button></div>`;
+    <div style="margin-top:10px">${recBox(q.q, 'sim' + SIMS.i)}</div><button class="btn ghost full" style="margin-top:10px" data-act="simnext">Siguiente pregunta →</button></div>`;
 }
 
 // ================= RE-TEST =================
@@ -524,7 +582,7 @@ function vTest(a) {
   if (step === 'reading') return head + `<div class="card"><p class="muted">Lee una vez con calma, sin traductor.</p><div class="passage">${esc(f.reading.text).replace(/\n\n/g, '<br><br>')}</div></div>` + mcList('r', f.reading.qs) + next(allAns('r', f.reading.qs));
   if (step === 'listening') return head + `<div class="card"><p>Escucha el audio (máximo 2 veces). No hay texto.</p><button class="btn full" data-act="rtplay" ${RT.plays >= 2 ? 'disabled' : ''}>🔊 Reproducir (${2 - RT.plays} restantes)</button></div>` + (RT.plays ? mcList('l', f.listening.qs) + next(allAns('l', f.listening.qs)) : '');
   if (step === 'write') return head + `<div class="card"><h2>Writing</h2><p>${esc(f.write)}</p><p class="muted">20 min, sin traductor. Si no sabes una palabra, ponla en [español].</p><textarea id="rtw" rows="10">${esc(RT.write)}</textarea></div><button class="btn full" data-act="rtwrite">Siguiente parte →</button>`;
-  if (step === 'speak') return head + `<div class="card"><h2>Speaking</h2><p>${esc(f.speak)}</p>${speakBox(f.speak, 'rt')}<div style="margin-top:8px">${recBtn('Re-test ' + f.id + ' · ' + f.speak)}</div></div><button class="btn full" data-act="rtfinish">Terminar y ver resultados</button>`;
+  if (step === 'speak') return head + `<div class="card"><h2>Speaking</h2><p>${esc(f.speak)}</p>${recBox(f.speak, 'rt' + f.id, 'Re-test ' + f.id + ' · ' + f.speak)}${dictBox(f.speak, 'rt')}</div><button class="btn full" data-act="rtfinish">Terminar y ver resultados</button>`;
   // resultados
   const t = S.tests.find(x => x.date === RT.date && x.form === f.id), prev = allTests().filter(x => x !== t).slice(-1)[0];
   return head + `<div class="card hi"><h2>Tus resultados</h2>${['grammar', 'vocab', 'reading', 'listening'].map(k => { const sk = SKILLS.find(s => s.id === k); const d = prev && prev.skills[k] != null ? t.skills[k] - prev.skills[k] : 0; return `<div class="row sp res"><span>${sk.n}</span><b>${lvl(t.skills[k])} <span class="${d > 0 ? 'up' : d < 0 ? 'down' : 'muted'}">${d > 0 ? '▲' : d < 0 ? '▼' : '='}</span></b></div>`; }).join('')}
@@ -589,12 +647,13 @@ function vAjustes() {
 }
 
 // ================= acciones =================
+function copyText(t, msg) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast(msg), () => { prompt('Copia este texto:', t); }); }
 const val = id => ($('#' + id)?.value || '').trim();
 const ACT = {
   toggle: el => { markDone(el.dataset.id, !day().done[el.dataset.id]); render(); },
   ms: el => { S.ms[el.dataset.k] = el.checked; save(); },
   say: el => say(el.dataset.t), sayslow: el => say(el.dataset.t, 0.75),
-  copy: el => { const t = el.dataset.t; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copiado. Pégalo en la sesión de inglés.'), () => { prompt('Copia este texto:', t); }); },
+  copy: el => copyText(el.dataset.t, 'Copiado. Pégalo en la sesión de inglés.'),
   // drill
   mc: el => { DR.ans = +el.dataset.i; drillRecord(DR.ans === DR.items[DR.i].it.c); render(); },
   fixcheck: () => { const t = val('fixin'); if (!t) return toast('Escribe la frase'); DR.typed = t; const it = DR.items[DR.i].it; if (it.a.some(a => canon(a) === canon(t))) { DR.ans = true; drillRecord(true); } else DR.ans = 'pending'; render(); },
@@ -611,14 +670,23 @@ const ACT = {
   shadownext: () => { SH.i++; SH.res = null; render(); },
   // listening
   vans: el => { VQ[el.dataset.q] = +el.dataset.v; const y = window.scrollY; render(); window.scrollTo(0, y); },
-  vcheck: el => { const i = +el.dataset.i, v = VIDEOS[i], ok = v.qs.filter((q, k) => VQ[k] === q.c).length, sc = Math.round(100 * ok / v.qs.length); const prev = S.videos[i]; S.videos[i] = { date: today(), score: sc, first: prev && prev.first != null ? prev.first : sc, ans: { ...VQ }, tries: (prev ? prev.tries || 0 : 0) + 1 }; markDone('listen'); save(); render(); window.scrollTo(0, 0); },
-  vredo: el => { VQ = {}; delete S.videos[+el.dataset.i].ans; save(); render(); },
-  vvocab: el => { const v = VIDEOS[+el.dataset.i]; let n = 0; v.vocab.forEach(([en, es, ex]) => { if (!S.mine.some(m => m.en === en)) { S.mine.push({ id: 'm' + Date.now() + n, en, es, ex, t: 'mine' }); n++; } }); save(); CS = null; toast(n ? n + ' palabras añadidas a tus tarjetas' : 'Ya las tenías todas'); render(); },
+  vcheck: el => { const sl = el.dataset.s, v = VIDS.find(x => x.slug === sl), ok = v.qs.filter((q, k) => VQ[k] === q.c).length, sc = Math.round(100 * ok / v.qs.length); const prev = S.videos[sl]; S.videos[sl] = { date: today(), score: sc, first: prev && prev.first != null ? prev.first : sc, ans: { ...VQ }, tries: (prev ? prev.tries || 0 : 0) + 1 }; markDone('listen'); save(); render(); window.scrollTo(0, 0); },
+  vredo: el => { VQ = {}; delete S.videos[el.dataset.s].ans; save(); render(); },
+  vvocab: el => { const v = VIDS.find(x => x.slug === el.dataset.s); let n = 0; v.vocab.forEach(([en, es, ex]) => { if (!S.mine.some(m => m.en === en)) { S.mine.push({ id: 'm' + Date.now() + n, en, es, ex, t: 'mine' }); n++; } }); save(); CS = null; toast(n ? n + ' palabras añadidas a tus tarjetas' : 'Ya las tenías todas'); render(); },
   // speaking
   spstart: el => speakStart(el.dataset.p, el.dataset.c),
   spstop: () => speakStop(),
   dictgo: el => dictAnalyze(el.dataset.c, el.dataset.p),
-  recstart: el => recStart(el.dataset.l), recstop: () => recStop(),
+  recstart: el => recStart(el.dataset.l, el.dataset.c, el.dataset.p), recstop: () => recStop(),
+  aicopy: el => { const r = REC_CACHE[+el.dataset.id]; copyText(aiPrompt(r ? r.prompt : ''), 'Instrucciones copiadas. Ahora pulsa «2 · Enviar el audio».'); },
+  aishare: el => {
+    const r = REC_CACHE[+el.dataset.id]; if (!r) return toast('Vuelve a abrir esta pantalla');
+    const file = new File([r.blob], 'amy-speaking-' + (r.date || today()) + '.' + extOf(r.mime), { type: r.mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') toast('No se pudo compartir (' + e.name + ')'); });
+    else { const a = document.createElement('a'); a.href = r.url; a.download = file.name; a.click(); toast('Audio descargado: adjúntalo en Gemini'); }
+  },
+  d1seen: () => { S.d1seen = true; save(); render(); },
+  lvl: el => { S.lvl = el.dataset.k; save(); render(); },
   recdel: async el => { if (!confirm('¿Borrar esta grabación? No se puede deshacer.')) return; await recDel(+el.dataset.id); render(); },
   // entrevistas
   track: el => { S.track = el.dataset.k; save(); CS = null; render(); },

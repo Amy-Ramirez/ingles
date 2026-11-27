@@ -500,7 +500,80 @@ const VIDEOS = [
     ],
     vocab: [['to spark joy', 'hacer feliz (Marie Kondo)', 'Check which items spark joy.'], ['mainstream', 'de masas, generalizado', 'When it goes mainstream, it will change fashion.'], ['to retail for', 'venderse en tienda por', 'More than the physical one retails for.'], ['price point', 'nivel de precio', 'They are selling at surprising price points.'], ['painstakingly', 'con muchísimo cuidado', 'The jacket was painstakingly digitised.'], ['deep pockets', 'mucho dinero', 'If your pockets are deep enough…']],
     sum: 'Would you buy digital fashion? Explain why or why not, using two ideas from the talk.' }
+  ,{ slug: 'matt_cutts_try_something_new_for_30_days', title: 'Try something new for 30 days', who: 'Matt Cutts', acc: 'americano', lvl: 'B1', from: '0:00', to: '3:02',
+    why: 'Charla corta, frases sencillas y un mensaje que te va a venir bien: retos de 30 días.',
+    qs: [
+      { q: 'Why did he decide to try something new for 30 days?', o: ['He was bored at work', 'He felt stuck in a rut', 'His doctor told him to', 'He lost a bet'], c: 1 },
+      { q: 'According to him, 30 days is the right amount of time to…', o: ['learn a language', 'add or remove a habit', 'change jobs', 'write a book'], c: 1 },
+      { q: 'What happened when he took a picture every day for a month?', o: ['He became a photographer', 'He remembered exactly where he was each day', 'He got tired of it', 'He sold the photos'], c: 1 },
+      { q: 'As he did harder challenges, what grew?', o: ['His salary', 'His self-confidence', 'His weight', 'His stress'], c: 1 },
+      { q: 'How many words a day do you need to write a novel in a month?', o: ['500', '1,000', '1,667', '5,000'], c: 2 },
+      { q: 'What did he learn about small, sustainable changes?', o: ['They are boring', 'They are more likely to stick', 'They don\'t work', 'They are expensive'], c: 1 }
+    ],
+    vocab: [['to be stuck in a rut', 'estar estancado/a', 'I felt like I was stuck in a rut.'], ['to stick (a habit)', 'mantenerse, durar', 'Small changes are more likely to stick.'], ['from scratch', 'desde cero', 'Write a novel from scratch.'], ['sleep-deprived', 'falto/a de sueño', 'You might be sleep-deprived.'], ['to give up (sugar)', 'dejar (el azúcar)', 'I gave up sugar for 30 days.'], ['to give it a shot', 'intentarlo', 'Why not give it a shot?']],
+    sum: 'What would you try for 30 days, and why?' }
+  ,{ slug: 'derek_sivers_keep_your_goals_to_yourself', title: 'Keep your goals to yourself', who: 'Derek Sivers', acc: 'americano', lvl: 'B1', from: '0:00', to: '2:51',
+    why: 'Menos de 3 minutos, habla claro y la idea es muy útil (también para tu objetivo de Londres).',
+    qs: [
+      { q: 'According to him, telling someone your goal makes it…', o: ['more likely to happen', 'less likely to happen', 'easier', 'more fun'], c: 1 },
+      { q: 'Why? Because the mind…', o: ['forgets the goal', 'feels it is already done', 'gets stressed', 'needs more time'], c: 1 },
+      { q: 'This goes against the common idea that we should tell friends our goals so that…', o: ['they help us pay', 'they hold us to them', 'they do the same', 'they are proud'], c: 1 },
+      { q: 'How many people took part in the 2009 tests?', o: ['45', '63', '163', '1,600'], c: 2 },
+      { q: 'People who announced their goal stopped working after…', o: ['10 minutes', '33 minutes', '45 minutes', 'one hour'], c: 1 },
+      { q: 'If you need to talk about your goal, say it in a way that…', o: ['impresses people', 'gives you no satisfaction', 'is very short', 'is funny'], c: 1 }
+    ],
+    vocab: [['to keep your mouth shut', 'callarse, no contarlo', 'You should have kept your mouth shut.'], ['to acknowledge', 'reconocer', 'When they acknowledge your goal…'], ['conventional wisdom', 'lo que todo el mundo cree', 'This goes against conventional wisdom.'], ['to hold someone to something', 'hacer que alguien cumpla algo', 'Friends hold us to our goals.'], ['to quit', 'dejarlo, abandonar', 'They quit after 33 minutes.'], ['to delay gratification', 'aplazar la recompensa', 'Delay the gratification.']],
+    sum: 'Do you agree with Derek Sivers? Will you tell people about your plan to work in London?' }
+  ,{ slug: 'tim_urban_inside_the_mind_of_a_master_procrastinator', title: 'Inside the mind of a master procrastinator', who: 'Tim Urban', acc: 'americano', lvl: 'B2', from: '0:00', to: '3:18',
+    why: 'Una de las charlas más divertidas de TED. Habla rápido y con humor: buen entrenamiento.',
+    qs: [
+      { q: 'What did he study at university?', o: ['Psychology', 'Government', 'Journalism', 'Medicine'], c: 1 },
+      { q: 'How long were you supposed to spend on the senior thesis?', o: ['A week', 'A month', 'A year', 'Two years'], c: 2 },
+      { q: 'How much time did he have left when he started writing?', o: ['Three days', 'Two weeks', 'One month', 'Two months'], c: 0 },
+      { q: 'How many all-nighters did he pull?', o: ['None', 'One', 'Two', 'Three'], c: 2 },
+      { q: 'What really happened with his thesis?', o: ['It was the best one ever', 'It was very bad', 'He never finished it', 'It was published'], c: 1 },
+      { q: 'How did he test his idea about procrastinators\' brains?', o: ['With a survey', 'By scanning his brain and a non-procrastinator\'s brain', 'By interviewing students', 'With a computer game'], c: 1 }
+    ],
+    vocab: [['deadline', 'fecha límite', 'I had three days until the deadline.'], ['to pull an all-nighter', 'pasar la noche en vela (trabajando)', 'I pulled two all-nighters.'], ['to procrastinate', 'procrastinar, dejarlo para luego', 'I always procrastinate on big projects.'], ['to kick into high gear', 'acelerar al máximo', 'At the end, I kicked it into high gear.'], ['to perplex', 'desconcertar', 'My behaviour perplexed people.'], ['major', 'especialidad (universidad, EE. UU.)', 'I was a government major.']],
+    sum: 'Are you a procrastinator? Tell me about a deadline you almost missed.' }
+  ,{ slug: 'simon_sinek_how_great_leaders_inspire_action', title: 'How great leaders inspire action', who: 'Simon Sinek', acc: 'británico-americano', lvl: 'C1', from: '0:00', to: '3:29',
+    why: 'Una charla clásica de negocio y marketing. Ideas abstractas, ritmo rápido: nivel C1.',
+    qs: [
+      { q: 'Which three examples does he start with?', o: ['Google, Gandhi and NASA', 'Apple, Martin Luther King and the Wright brothers', 'Microsoft, Obama and Tesla', 'Nike, Mandela and Ford'], c: 1 },
+      { q: 'Why is Apple\'s success surprising, according to him?', o: ['They are very small', 'They have the same access to talent and agencies as everyone else', 'They don\'t do marketing', 'They are very cheap'], c: 1 },
+      { q: 'What is the "golden circle"?', o: ['Why, How, What', 'Who, Where, When', 'Plan, Do, Check', 'Price, Product, Place'], c: 0 },
+      { q: 'What does every person and organisation know, 100 %?', o: ['Why they do it', 'How they do it', 'What they do', 'Who their customers are'], c: 2 },
+      { q: 'By "why", he does NOT mean…', o: ['your purpose', 'your belief', 'to make a profit', 'your cause'], c: 2 },
+      { q: 'Inspired leaders and organisations communicate…', o: ['from the outside in', 'from the inside out', 'only online', 'with numbers'], c: 1 }
+    ],
+    vocab: [['to defy assumptions', 'desafiar lo que se da por hecho', 'They achieve things that defy all assumptions.'], ['to figure out', 'averiguar, descubrir', 'They figured out how to fly.'], ['USP (unique selling proposition)', 'propuesta de valor única', 'What is your USP?'], ['purpose', 'propósito', "What's your purpose?"], ['fuzzy', 'difuso, poco claro', 'From the clearest thing to the fuzziest.'], ['regardless of', 'independientemente de', 'Regardless of their size or industry.']],
+    sum: 'Use the golden circle to explain why you want to work in fashion. Start with WHY.' }
+  ,{ slug: 'sir_ken_robinson_do_schools_kill_creativity', title: 'Do schools kill creativity?', who: 'Sir Ken Robinson', acc: 'británico', lvl: 'C2', from: '0:00', to: '3:20',
+    why: 'La charla más vista de TED. Humor británico, ironía y frases largas: tu reto de nivel C2.',
+    qs: [
+      { q: 'When he says "In fact, I\'m leaving" at the start, he is…', o: ['serious', 'joking', 'angry', 'tired'], c: 1 },
+      { q: 'What happens at a dinner party if you say you work in education?', o: ['Everyone wants to talk to you', 'People look horrified and you\'re never invited back', 'People ask for advice', 'Nothing special'], c: 1 },
+      { q: 'But if you ask people about their own education…', o: ['they leave', 'they can\'t stop talking about it', 'they get bored', 'they change the subject'], c: 1 },
+      { q: 'Children starting school that year would retire in…', o: ['2045', '2055', '2065', '2075'], c: 2 },
+      { q: 'What is his main idea ("my contention")?', o: ['Schools should be shorter', 'Creativity is as important in education as literacy', 'Children should learn more maths', 'Teachers earn too little'], c: 1 },
+      { q: '"We squander them, pretty ruthlessly" means that we…', o: ['protect children\'s talents', 'waste children\'s talents', 'pay for talents', 'test talents'], c: 1 }
+    ],
+    vocab: [['to be blown away', 'quedarse impresionado/a', "I've been blown away by the whole thing."], ['a vested interest', 'un interés personal', 'We have a huge vested interest in education.'], ['to grasp', 'comprender, captar', 'A future that we can\'t grasp.'], ['contention', 'postura, tesis', 'My contention is that creativity matters.'], ['to squander', 'desperdiciar', 'We squander their talents.'], ['ruthlessly', 'sin piedad', 'We squander them, pretty ruthlessly.']],
+    sum: 'Should schools treat creativity as seriously as maths and reading? Give your opinion.' }
+  ,{ slug: 'brene_brown_the_power_of_vulnerability', title: 'The power of vulnerability', who: 'Brené Brown', acc: 'americano (Texas)', lvl: 'C2', from: '0:00', to: '3:13',
+    why: 'Habla muy rápido, con chistes y expresiones coloquiales. Si entiendes esto, entiendes casi todo.',
+    qs: [
+      { q: 'Why didn\'t the event planner want to call her a "researcher"?', o: ['It wasn\'t true', 'People would think she was boring and irrelevant', 'It was too long', 'She had no title'], c: 1 },
+      { q: 'What did the planner want to call her instead?', o: ['A teacher', 'A storyteller', 'A writer', 'A coach'], c: 1 },
+      { q: 'How does she describe stories?', o: ['As lies', 'As data with a soul', 'As entertainment', 'As research'], c: 1 },
+      { q: 'What did her research professor say?', o: ['Follow your heart', 'If you cannot measure it, it does not exist', 'Stories are data', 'Life is messy'], c: 1 },
+      { q: 'What is her personal attitude to life?', o: ['"Life\'s messy, love it"', '"Life\'s messy, clean it up and organise it"', '"Life is easy"', '"Don\'t plan anything"'], c: 1 },
+      { q: 'Where did her research start?', o: ['With money', 'With connection', 'With fear', 'With education'], c: 1 }
+    ],
+    vocab: [['to struggle with', 'tener dificultades con', "I'm really struggling with how to write about you."], ['irrelevant', 'irrelevante, sin interés', "They'll think you're boring and irrelevant."], ['messy', 'desordenado, complicado', "Life's messy."], ['to lean into', 'abrazar, no evitar', 'Lean into the discomfort of the work.'], ['purpose and meaning', 'propósito y sentido', 'Connection gives purpose and meaning to our lives.'], ['there\'s no such thing', 'eso no existe', 'Ha ha. There\'s no such thing.']],
+    sum: 'Brené Brown calls herself a "researcher-storyteller". How would you describe yourself in two words, and why?' }
 ];
+
 const LISTEN_STEPS = [
   'Mira el tramo indicado <b>sin subtítulos</b>. Puedes verlo 2 veces como máximo.',
   'Responde las preguntas sin volver a ponerlo.',
