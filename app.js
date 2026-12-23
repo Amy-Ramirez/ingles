@@ -545,18 +545,37 @@ function vListen() {
   <div class="card"><h2>Cómo se hace (12 min)</h2><ol>${LISTEN_STEPS.map(m => `<li>${m}</li>`).join('')}</ol>
     <p class="muted">Cada semana te pondré vídeos nuevos desde la sesión de inglés.</p></div>`;
 }
+// Subtítulos: se leen de TED al corregir. SUBS[vídeo] = frases, 'cargando' o 'error'
+const SUBS = {};
+async function subsLoad(slug) {
+  const t = TALK_T[slug]; if (!t || Array.isArray(SUBS[slug]) || SUBS[slug] === 'cargando') return; SUBS[slug] = 'cargando';
+  try {
+    const txt = await limit(fetch(`https://hls.ted.com/project_masters/${t.id[0]}/subtitles/en/full.vtt?intro_master_id=${t.id[1]}`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }), 12000);
+    const cues = txt.replace(/\r/g, '').split(/\n\n+/).map(b => { const m = b.match(/(?:(\d+):)?(\d+):(\d+\.\d+) -->.*\n([\s\S]+)/); return m && { t: (+m[1] || 0) * 3600 + m[2] * 60 + +m[3], x: m[4].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/\s*\n\s*/g, ' ').trim() }; }).filter(Boolean);
+    if (!cues.length) throw new Error('vacío'); SUBS[slug] = cues;
+  } catch (e) { SUBS[slug] = 'error'; }
+  document.querySelectorAll(`.subt[data-s="${slug}"]`).forEach(el => { el.innerHTML = subsHtml(slug, +el.dataset.q); });
+}
+function subsHtml(slug, k) {
+  const t = TALK_T[slug] && TALK_T[slug].q[k]; if (!t) return '';
+  const [parts, key] = t, c = SUBS[slug], near = (a, b) => Math.abs(a - b) < 0.15;
+  const seg = ([a, b]) => c.filter(x => x.t > a - 0.15 && x.t < b + 0.15).map(x => `<p class="${key.some(s => near(s, x.t)) ? 'key' : ''}"><time>${clock(Math.floor(x.t))}</time><span lang="en">${esc(x.x)}</span></p>`).join('');
+  return `<div class="row sp"><b>🕐 Lo dice en el ${clock(Math.floor(key[0]))}</b><button class="btn small" data-act="vclip" data-s="${slug}" data-t="${Math.max(0, Math.floor(parts[0][0]) - 1)}">▶ Ver este trozo</button></div>` +
+    (Array.isArray(c) ? parts.map(seg).join('<p class="gap">···</p>') : c === 'error' ? `<p class="muted">No he podido cargar el texto de TED. Con ▶ lo ves subtitulado en el vídeo. <button class="mini" data-act="vsubs" data-s="${slug}">Reintentar</button></p>` : '<p class="muted">Cargando subtítulos…</p>');
+}
 // Las preguntas van aparte (#vrest): así se redibujan sin reiniciar el vídeo
 function vRest(v) {
   const st = S.videos[v.slug], checked = VSHOW && st && st.ans;
-  const qs = v.qs.map((q, k) => `<div class="card"><p class="q">${k + 1}. ${esc(q.q)}</p>${shown(q.o, q.q).map(val => { const o = val < 0 ? 'No lo sé' : q.o[val]; let cls = VQ[k] === val ? 'sel' : ''; if (checked) cls = val === q.c ? 'good' : VQ[k] === val ? 'bad' : ''; return `<button class="opt ${cls} ${val === -1 ? 'idk' : ''}" data-act="vans" data-q="${k}" data-v="${val}" ${checked ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>`).join('');
+  const qs = v.qs.map((q, k) => `<div class="card"><p class="q">${k + 1}. ${esc(q.q)}</p>${shown(q.o, q.q).map(val => { const o = val < 0 ? 'No lo sé' : q.o[val]; let cls = VQ[k] === val ? 'sel' : ''; if (checked) { if (val !== q.c && VQ[k] !== val) return ''; cls = val === q.c ? 'good' : 'bad'; } return `<button class="opt ${cls} ${val === -1 ? 'idk' : ''}" data-act="vans" data-q="${k}" data-v="${val}" ${checked ? 'disabled' : ''}>${checked ? `<small>${val !== q.c ? '✗ Tu respuesta' : VQ[k] === val ? '✓ Tu respuesta, correcta' : '✓ La correcta'}</small>` : ''}${esc(o)}</button>`; }).join('')}${checked ? `<div class="subt" data-s="${v.slug}" data-q="${k}">${subsHtml(v.slug, k)}</div>` : ''}</div>`).join('');
   const all = v.qs.every((_, k) => VQ[k] !== undefined), nx = vidPool().find(x => x.slug !== v.slug && !vidDone(x.slug));
-  return `${!checked && st && st.ans ? `<div class="card"><p>Este vídeo ya lo hiciste (${st.score}%). Puedes responder otra vez desde cero.</p><button class="btn ghost small" data-act="vlast" data-s="${v.slug}">Ver mis respuestas de la última vez</button></div>` : ''}${qs}
+  return `${!checked && st && st.ans ? `<div class="card"><p>Este vídeo ya lo hiciste (${st.score}%). Puedes responder otra vez desde cero.</p><button class="btn ghost small" data-act="vlast" data-s="${v.slug}">Ver mis respuestas de la última vez</button></div>` : ''}${checked ? '' : qs}
   ${checked ? `<div class="card hi"><h2>${st.score >= 80 ? '¡Muy bien! ' : st.score >= 50 ? 'Bien. ' : 'Normal al principio. '}${st.score}%</h2>
-      <p>Ahora vuelve a verlo con <b>subtítulos en inglés</b> (botón CC) y busca las respuestas que fallaste.</p>
+      <p>${v.qs.filter((q, k) => VQ[k] === q.c).length} de ${v.qs.length} bien. Debajo tienes cada pregunta corregida, con el minuto y lo que dice. Pulsa <b>▶ Ver este trozo</b> para oírlo con subtítulos.</p>
       <button class="btn ghost small" data-act="vredo" data-s="${v.slug}">Repetir preguntas</button>${nx ? `<a class="btn full" style="margin-top:10px" href="#video/${nx.slug}">Siguiente vídeo →</a>` : ''}</div>
+    ${qs}
     <div class="card"><h2>Vocabulario clave</h2>${v.vocab.map(([en, es, ex]) => `<div class="wl"><b>${esc(en)}</b> — ${esc(es)} <button class="mini" data-act="say" data-t="${esc(en + '. ' + ex)}">🔊</button><br><span class="muted"><i>${esc(ex)}</i></span></div>`).join('')}
       <button class="btn small" style="margin-top:8px" data-act="vvocab" data-s="${v.slug}">＋ Añadir a mis tarjetas</button></div>
-    <div class="card"><h2>Resúmelo en voz alta (30–60 s)</h2><p>${esc(v.sum)}</p><a class="btn ghost full" href="#speak/${encodeURIComponent(v.sum)}">🎙️ Ir a hablar</a></div>`
+    <div class="card"><h2>Resúmelo en voz alta (30–60 s)</h2><p>${esc(v.sum)}</p><a class="btn ghost full" href="#speak/${encodeURIComponent(v.sum)}">🎙️ Ir a hablar</a></div>${nx ? `<a class="btn full" href="#video/${nx.slug}">Siguiente vídeo →</a>` : ''}`
     : `<button class="btn full" data-act="vcheck" data-s="${v.slug}" ${all ? '' : 'disabled'}>Ver resultados</button>`}`;
 }
 function vVideo(a) {
@@ -572,7 +591,7 @@ function vVideo(a) {
   <div class="video vstick"><iframe src="https://embed.ted.com/talks/${v.slug}" title="${esc(v.title)}" allow="autoplay; fullscreen; encrypted-media"></iframe></div>
   <div id="vrest">${vRest(v)}</div>`;
 }
-const redrawRest = slug => { $('#vrest').innerHTML = vRest(VIDS.find(x => x.slug === slug)); };
+const redrawRest = slug => { $('#vrest').innerHTML = vRest(VIDS.find(x => x.slug === slug)); if (VSHOW) { subsLoad(slug); window.scrollTo(0, $('#vrest').getBoundingClientRect().top + window.scrollY - $('.vstick').offsetHeight - $('header').offsetHeight - 14); } };
 
 // ---------- hablar ----------
 function vSpeak(a) {
@@ -724,7 +743,7 @@ function vProgreso() {
   <a class="btn ghost full" style="margin-bottom:8px" href="#habito">📵 Trucos para que no te dé pereza</a>
   <a class="btn ghost full" href="#ajustes">⚙️ Ajustes y copia de seguridad</a>`;
 }
-const APP_V = 10; // igual que en sw.js
+const APP_V = 11; // igual que en sw.js
 function vAjustes() {
   return `<div class="card"><h2>Ajustes</h2>
     <label>Acento de la voz y del reconocimiento</label><select id="acc"><option value="en-GB" ${S.accent === 'en-GB' ? 'selected' : ''}>Británico (Londres)</option><option value="en-US" ${S.accent === 'en-US' ? 'selected' : ''}>Americano</option></select>
@@ -761,7 +780,9 @@ const ACT = {
   shadownext: () => { SH.i++; SH.res = null; render(); },
   // listening
   vans: el => { VQ[el.dataset.q] = +el.dataset.v; el.parentElement.querySelectorAll('.opt').forEach(b => b.classList.toggle('sel', b === el)); const go = $('[data-act=vcheck]'); go.disabled = !VIDS.find(x => x.slug === go.dataset.s).qs.every((_, k) => VQ[k] !== undefined); },
-  vcheck: el => { const sl = el.dataset.s, v = VIDS.find(x => x.slug === sl), ok = v.qs.filter((q, k) => VQ[k] === q.c).length, sc = Math.round(100 * ok / v.qs.length); const prev = S.videos[sl]; S.videos[sl] = { date: today(), score: sc, first: prev && prev.first != null ? prev.first : sc, ans: { ...VQ }, tries: (prev ? prev.tries || 0 : 0) + 1 }; markDone('listen'); save(); VSHOW = true; redrawRest(sl); const r = $('#vrest .hi'); if (r) r.scrollIntoView({ block: 'center' }); },
+  vcheck: el => { const sl = el.dataset.s, v = VIDS.find(x => x.slug === sl), ok = v.qs.filter((q, k) => VQ[k] === q.c).length, sc = Math.round(100 * ok / v.qs.length); const prev = S.videos[sl]; S.videos[sl] = { date: today(), score: sc, first: prev && prev.first != null ? prev.first : sc, ans: { ...VQ }, tries: (prev ? prev.tries || 0 : 0) + 1 }; markDone('listen'); save(); VSHOW = true; redrawRest(sl); },
+  vclip: el => { const f = $('.vstick iframe'), n = f.cloneNode(); n.src = `https://embed.ted.com/talks/${el.dataset.s}?subtitle=en&start=${el.dataset.t}&autoplay=1`; f.replaceWith(n); },
+  vsubs: el => { delete SUBS[el.dataset.s]; subsLoad(el.dataset.s); document.querySelectorAll('.subt').forEach(x => { x.innerHTML = subsHtml(x.dataset.s, +x.dataset.q); }); },
   vredo: el => { VQ = {}; VSHOW = false; redrawRest(el.dataset.s); window.scrollTo(0, 0); },
   vlast: el => { VQ = { ...S.videos[el.dataset.s].ans }; VSHOW = true; redrawRest(el.dataset.s); },
   vvocab: el => { const v = VIDS.find(x => x.slug === el.dataset.s); let n = 0; v.vocab.forEach(([en, es, ex]) => { if (!S.mine.some(m => m.en === en)) { S.mine.push({ id: 'm' + Date.now() + n, en, es, ex, t: 'mine' }); n++; } }); save(); CS = null; toast(n ? n + ' palabras añadidas a tus tarjetas' : 'Ya las tenías todas'); },
