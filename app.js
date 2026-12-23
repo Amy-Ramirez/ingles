@@ -346,7 +346,7 @@ function render() {
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.r === nav));
   if (R.r === 'recs') fillRecs();
 }
-window.addEventListener('hashchange', () => { const prev = R.r; if (SP && SP.running) speakStop(); if ('speechSynthesis' in window && speechSynthesis.speaking) speechSynthesis.cancel(); clockT = Date.now(); if (prev !== parse().r || parse().r === 'video') { DR = null; CS = null; SIMS = null; VQ = {}; EP = null; SN = null; if (CREC) micStop(true); } render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { const prev = R.r; if (SP && SP.running) speakStop(); if ('speechSynthesis' in window && speechSynthesis.speaking) speechSynthesis.cancel(); clockT = Date.now(); if (prev !== parse().r || parse().r === 'video') { DR = null; CS = null; SIMS = null; VQ = {}; VSHOW = false; EP = null; SN = null; if (CREC) micStop(true); } render(); window.scrollTo(0, 0); });
 
 // ================= HOY =================
 const vidDone = slug => S.videos[slug] && S.videos[slug].score != null;
@@ -530,7 +530,7 @@ function vShadow(a) {
 }
 
 // ---------- listening: vídeos elegidos con preguntas ----------
-let VQ = {}; // respuestas en curso del vídeo abierto
+let VQ = {}, VQS = '', VSHOW = false; // respuestas en curso, de qué vídeo son y si se ven los resultados
 const LV_ORDER = { B1: 0, 'B1+': 1, B2: 2, 'B2+': 3, C1: 4, 'C1+': 5, C2: 6 };
 const VIDS = VIDEOS.slice().sort((a, b) => LV_ORDER[a.lvl] - LV_ORDER[b.lvl]);
 const lvGroup = v => v.lvl.slice(0, 2);
@@ -547,14 +547,13 @@ function vListen() {
 }
 // Las preguntas van aparte (#vrest): así se redibujan sin reiniciar el vídeo
 function vRest(v) {
-  const st = S.videos[v.slug], checked = st && st.ans;
-  if (checked && !Object.keys(VQ).length) VQ = { ...st.ans };
+  const st = S.videos[v.slug], checked = VSHOW && st && st.ans;
   const qs = v.qs.map((q, k) => `<div class="card"><p class="q">${k + 1}. ${esc(q.q)}</p>${shown(q.o, q.q).map(val => { const o = val < 0 ? 'No lo sé' : q.o[val]; let cls = VQ[k] === val ? 'sel' : ''; if (checked) cls = val === q.c ? 'good' : VQ[k] === val ? 'bad' : ''; return `<button class="opt ${cls} ${val === -1 ? 'idk' : ''}" data-act="vans" data-q="${k}" data-v="${val}" ${checked ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>`).join('');
-  const all = v.qs.every((_, k) => VQ[k] !== undefined);
-  return `${qs}
+  const all = v.qs.every((_, k) => VQ[k] !== undefined), nx = vidPool().find(x => x.slug !== v.slug && !vidDone(x.slug));
+  return `${!checked && st && st.ans ? `<div class="card"><p>Este vídeo ya lo hiciste (${st.score}%). Puedes responder otra vez desde cero.</p><button class="btn ghost small" data-act="vlast" data-s="${v.slug}">Ver mis respuestas de la última vez</button></div>` : ''}${qs}
   ${checked ? `<div class="card hi"><h2>${st.score >= 80 ? '¡Muy bien! ' : st.score >= 50 ? 'Bien. ' : 'Normal al principio. '}${st.score}%</h2>
       <p>Ahora vuelve a verlo con <b>subtítulos en inglés</b> (botón CC) y busca las respuestas que fallaste.</p>
-      <button class="btn ghost small" data-act="vredo" data-s="${v.slug}">Repetir preguntas</button></div>
+      <button class="btn ghost small" data-act="vredo" data-s="${v.slug}">Repetir preguntas</button>${nx ? `<a class="btn full" style="margin-top:10px" href="#video/${nx.slug}">Siguiente vídeo →</a>` : ''}</div>
     <div class="card"><h2>Vocabulario clave</h2>${v.vocab.map(([en, es, ex]) => `<div class="wl"><b>${esc(en)}</b> — ${esc(es)} <button class="mini" data-act="say" data-t="${esc(en + '. ' + ex)}">🔊</button><br><span class="muted"><i>${esc(ex)}</i></span></div>`).join('')}
       <button class="btn small" style="margin-top:8px" data-act="vvocab" data-s="${v.slug}">＋ Añadir a mis tarjetas</button></div>
     <div class="card"><h2>Resúmelo en voz alta (30–60 s)</h2><p>${esc(v.sum)}</p><a class="btn ghost full" href="#speak/${encodeURIComponent(v.sum)}">🎙️ Ir a hablar</a></div>`
@@ -562,6 +561,9 @@ function vRest(v) {
 }
 function vVideo(a) {
   const v = a === '' ? nextVideo() : VIDS.find(x => x.slug === a); if (!v) return '<p>No existe.</p>';
+  // «#video» a secas elige el siguiente: se fija cuál es para que no cambie solo a mitad
+  if (a === '') { history.replaceState(null, '', '#video/' + v.slug); R.a = v.slug; }
+  if (VQS !== v.slug) { VQS = v.slug; VQ = {}; VSHOW = false; }
   const st = S.videos[v.slug];
   return `<div class="card"><div class="row sp"><span class="tag">${v.lvl} · acento ${esc(v.acc)}</span>${st && st.score != null ? `<b>${st.score}%</b>` : ''}</div>
     <h2 style="margin-top:8px">${esc(v.title)}</h2><p class="muted">${esc(v.who)} · ${esc(v.why)}</p>
@@ -722,7 +724,7 @@ function vProgreso() {
   <a class="btn ghost full" style="margin-bottom:8px" href="#habito">📵 Trucos para que no te dé pereza</a>
   <a class="btn ghost full" href="#ajustes">⚙️ Ajustes y copia de seguridad</a>`;
 }
-const APP_V = 9; // igual que en sw.js
+const APP_V = 10; // igual que en sw.js
 function vAjustes() {
   return `<div class="card"><h2>Ajustes</h2>
     <label>Acento de la voz y del reconocimiento</label><select id="acc"><option value="en-GB" ${S.accent === 'en-GB' ? 'selected' : ''}>Británico (Londres)</option><option value="en-US" ${S.accent === 'en-US' ? 'selected' : ''}>Americano</option></select>
@@ -759,8 +761,9 @@ const ACT = {
   shadownext: () => { SH.i++; SH.res = null; render(); },
   // listening
   vans: el => { VQ[el.dataset.q] = +el.dataset.v; el.parentElement.querySelectorAll('.opt').forEach(b => b.classList.toggle('sel', b === el)); const go = $('[data-act=vcheck]'); go.disabled = !VIDS.find(x => x.slug === go.dataset.s).qs.every((_, k) => VQ[k] !== undefined); },
-  vcheck: el => { const sl = el.dataset.s, v = VIDS.find(x => x.slug === sl), ok = v.qs.filter((q, k) => VQ[k] === q.c).length, sc = Math.round(100 * ok / v.qs.length); const prev = S.videos[sl]; S.videos[sl] = { date: today(), score: sc, first: prev && prev.first != null ? prev.first : sc, ans: { ...VQ }, tries: (prev ? prev.tries || 0 : 0) + 1 }; markDone('listen'); save(); redrawRest(sl); const r = $('#vrest .hi'); if (r) r.scrollIntoView({ block: 'center' }); },
-  vredo: el => { VQ = {}; delete S.videos[el.dataset.s].ans; save(); redrawRest(el.dataset.s); window.scrollTo(0, 0); },
+  vcheck: el => { const sl = el.dataset.s, v = VIDS.find(x => x.slug === sl), ok = v.qs.filter((q, k) => VQ[k] === q.c).length, sc = Math.round(100 * ok / v.qs.length); const prev = S.videos[sl]; S.videos[sl] = { date: today(), score: sc, first: prev && prev.first != null ? prev.first : sc, ans: { ...VQ }, tries: (prev ? prev.tries || 0 : 0) + 1 }; markDone('listen'); save(); VSHOW = true; redrawRest(sl); const r = $('#vrest .hi'); if (r) r.scrollIntoView({ block: 'center' }); },
+  vredo: el => { VQ = {}; VSHOW = false; redrawRest(el.dataset.s); window.scrollTo(0, 0); },
+  vlast: el => { VQ = { ...S.videos[el.dataset.s].ans }; VSHOW = true; redrawRest(el.dataset.s); },
   vvocab: el => { const v = VIDS.find(x => x.slug === el.dataset.s); let n = 0; v.vocab.forEach(([en, es, ex]) => { if (!S.mine.some(m => m.en === en)) { S.mine.push({ id: 'm' + Date.now() + n, en, es, ex, t: 'mine' }); n++; } }); save(); CS = null; toast(n ? n + ' palabras añadidas a tus tarjetas' : 'Ya las tenías todas'); },
   // speaking
   spstart: el => speakStart(el.dataset.p, el.dataset.c),
