@@ -16,7 +16,11 @@ function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('o
 
 // ================= estado =================
 const KEY = 'amy-english-v2';
-const fresh = () => ({ accent: 'en-GB', rate: 0.95, track: 'both', start: START, days: {}, cards: {}, mine: [], err: {}, itemMiss: {}, shadow: {}, speak: [], tests: [], grades: [], answers: {}, prepared: {}, ms: {}, videos: {}, srBroken: false });
+const fresh = () => ({ accent: 'en-GB', rate: 0.95, track: 'both', start: START, days: {}, cards: {}, mine: [], err: {}, itemMiss: {}, shadow: {}, speak: [], tests: [], grades: [], answers: {}, prepared: {}, ms: {}, videos: {}, srBroken: false,
+  // hábito, serie y examen semanal (habit.js)
+  realI: 0, serie: { n: 0, last: '' }, exams: [], examDow: 0, examFrom: '', examTime: '11:00', examRun: null, stake: '', partner: '', setup: {}, remind: '21:00', onb: false,
+  // clases con IA, sonidos, intensivos y plan C1 (clase.js)
+  lessons: [], classRun: null, sounds: {}, draft: {}, intens: null, intLog: [], goal: { min: 90, ints: 2 } });
 let S;
 try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = fresh(); }
 const OLD_SLUGS = ['julian_treasure_how_to_speak_so_that_people_want_to_listen', 'diarra_bousso_how_to_choose_clothes_for_longevity_not_the_landfill', 'amy_powney_how_to_fix_fashion_and_protect_the_planet', 'amy_cuddy_your_body_language_may_shape_who_you_are', 'joon_silverstein_luxury_not_landfill_the_waste_free_future_of_fashion', 'karinna_grant_what_s_the_point_of_digital_fashion'];
@@ -30,21 +34,22 @@ const allTests = () => [DIAGNOSIS, ...S.tests];
 
 // ================= bloques del día =================
 const BLOCKS = {
+  clase: { n: 'Clase con Emma', min: 20, i: '👩‍🏫', go: '#clase' },
   cards: { n: 'Tarjetas', min: 8, i: '🗂️', go: '#vocab' },
   drill: { n: 'Tus errores', min: 8, i: '🎯', go: '#drill' },
   listen: { n: 'Listening', min: 12, i: '🎧', go: '#video' },
   shadow: { n: 'Shadowing', min: 7, i: '🗣️', go: '#shadow' },
   speak: { n: 'Speaking', min: 10, i: '🎙️', go: '#speak' }
 };
-function markDone(id, on = true) {
+function markDone(id, on = true, min = BLOCKS[id] ? BLOCKS[id].min : 0) {
   const d = day(), was = !!d.done[id];
   if (on === was) return;
-  d.done[id] = on; d.min += (on ? 1 : -1) * (BLOCKS[id] ? BLOCKS[id].min : 0);
+  d.mb = d.mb || {};
+  d.done[id] = on; d.min = Math.max(0, d.min + (on ? min : -(d.mb[id] ?? min))); d.mb[id] = min;
   save();
-  if (on) { const n = Object.keys(BLOCKS).filter(b => d.done[b]).length; toast(n === 5 ? '🔥 ¡Día completo! 45 min activos hechos' : '✓ ' + (BLOCKS[id] ? BLOCKS[id].n : 'Hecho') + ' (' + n + '/5)'); }
+  if (on) { const n = Object.keys(BLOCKS).filter(b => d.done[b]).length; toast(n === Object.keys(BLOCKS).length ? '🔥 ¡Día completo!' : '✓ ' + (BLOCKS[id] ? BLOCKS[id].n : 'Hecho') + ' (' + n + '/' + Object.keys(BLOCKS).length + ')'); }
 }
 const activeDone = k => S.days[k] ? Object.keys(BLOCKS).filter(b => S.days[k].done[b]).length : 0;
-function streak() { let k = today(), n = 0; if (activeDone(k) < 3) k = addDays(k, -1); while (activeDone(k) >= 3) { n++; k = addDays(k, -1); } return n; }
 
 // ================= errores: dominio y prioridad =================
 const errState = id => S.err[id] || (S.err[id] = { hist: [], det: 0 });
@@ -99,12 +104,16 @@ const flagsHtml = f => !f.length ? '<p class="ok">✓ No he detectado ninguno de
 let voices = [];
 const loadVoices = () => { voices = 'speechSynthesis' in window ? speechSynthesis.getVoices() : []; };
 if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
-function say(text, rate = S.rate) {
-  if (!('speechSynthesis' in window)) { toast('Este navegador no puede leer en voz alta'); return; }
+function utter(text, rate = S.rate) {
   const u = new SpeechSynthesisUtterance(text); u.lang = S.accent; u.rate = rate;
   const v = voices.find(v => v.lang.replace('_', '-') === S.accent && /natural|enhanced|premium|google/i.test(v.name)) || voices.find(v => v.lang.replace('_', '-') === S.accent) || voices.find(v => v.lang.startsWith('en'));
   if (v) u.voice = v;
   u.volume = 1;
+  return u;
+}
+function say(text, rate = S.rate) {
+  if (!('speechSynthesis' in window)) { toast('Este navegador no puede leer en voz alta'); return; }
+  const u = utter(text, rate);
   const sy = speechSynthesis;
   if (sy.speaking || sy.pending) sy.cancel(); // en iPhone, cancelar sin necesidad bloquea la voz
   sy.speak(u);
@@ -255,7 +264,7 @@ Escucha el audio entero tal cual suena (no te bases en una transcripción autom�
 7. Mi nivel CEFR estimado en speaking y las 3 cosas que más me harían subir.
 
 Fíjate especialmente en mis errores típicos: calcos del español (I am agree, depends of, contact with me), present perfect con since/for, -ing después de preposición (looking forward to meeting), people is / there was + plural, y artículos.`;
-const aiButtons = id => `<p class="muted" style="margin:10px 0 6px">Para que una IA <b>escuche tu audio entero</b> y te corrija todo, pronunciación incluida:</p>
+const aiButtons = id => aiKey() ? checkBox('r' + id, 'airec', `data-id="${id}"`, '👩‍🏫 Que Emma me corrija') : `<p class="muted" style="margin:10px 0 6px">Para que una IA <b>escuche tu audio entero</b> y te corrija todo, pronunciación incluida:</p>
   <div class="row"><button class="btn small" data-act="aicopy" data-id="${id}">1 · Copiar instrucciones</button><button class="btn small" data-act="aishare" data-id="${id}">2 · Enviar el audio</button></div>
   <p class="muted" style="margin-top:6px">Envíalo a <b>Gemini</b> y pega las instrucciones en el mismo mensaje. <a href="#speak/ia">Ver paso a paso</a></p>`;
 function recBox(prompt, ctx, label = prompt + ' · día ' + dayNum()) {
@@ -270,25 +279,29 @@ recAll().then(rs => { rs.sort((a, b) => a.id - b.id).forEach(r => { const c = ca
 
 // ================= router =================
 const ROUTES = {
-  hoy: ['Hoy', vHoy], practica: ['Practicar', vPractica], drill: ['Tus errores', vDrill], errores: ['Mapa de errores', vErrores],
+  hoy: ['Hoy', vHoy], feed: ['Scroll', vFeed], serie: ['La serie', vSerie], examen: ['Examen semanal', vExam], habito: ['Que no te dé pereza', vHabito],
+  clase: ['Clase particular', vClase], sonidos: ['Sonidos', vSonidos], escribir: ['Escribir', vEscribir], intensivo: ['Intensivo', vIntensivo], practica: ['Practicar', vPractica], drill: ['Tus errores', vDrill], errores: ['Mapa de errores', vErrores],
   vocab: ['Tarjetas', vVocab], shadow: ['Shadowing', vShadow], listen: ['Listening', vListen], video: ['Vídeo', vVideo], speak: ['Hablar', vSpeak],
   recs: ['Antes y después', vRecs], entrevista: ['Entrevistas', vEntrevista], q: ['Pregunta', vQuestion], sim: ['Simulacro', vSim],
   test: ['Re-test', vTest], progreso: ['Progreso', vProgreso], ajustes: ['Ajustes', vAjustes]
 };
-const PARENT = { drill: 'practica', errores: 'practica', vocab: 'practica', shadow: 'practica', listen: 'practica', video: 'listen', recs: 'speak', q: 'entrevista', sim: 'entrevista', test: 'progreso', ajustes: 'progreso' };
+const PARENT = { clase: 'practica', sonidos: 'practica', escribir: 'practica', intensivo: 'practica', serie: 'hoy', examen: 'hoy', habito: 'hoy', speak: 'practica', drill: 'practica', errores: 'practica', vocab: 'practica', shadow: 'practica', listen: 'practica', video: 'listen', recs: 'speak', q: 'entrevista', sim: 'entrevista', test: 'progreso', ajustes: 'progreso' };
 const parse = () => { const [r, a] = location.hash.slice(1).split('/'); return { r: ROUTES[r] ? r : 'hoy', a: a ? decodeURIComponent(a) : '' }; };
 let R = parse();
 function render() {
   R = parse();
+  examSweep(); intSweep();
   const [title, fn] = ROUTES[R.r];
   $('#title').textContent = title;
   $('#back').hidden = !PARENT[R.r];
+  document.body.classList.toggle('infeed', R.r === 'feed');
   $('main').innerHTML = fn(R.a);
+  if (R.r === 'feed') feedMount();
   const nav = PARENT[R.r] || R.r;
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.r === nav));
   if (R.r === 'recs') fillRecs();
 }
-window.addEventListener('hashchange', () => { const prev = R.r; if (SP && SP.running) speakStop(); if (prev !== parse().r || parse().r === 'video') { DR = null; CS = null; SIMS = null; VQ = {}; } render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { const prev = R.r; if (SP && SP.running) speakStop(); if ('speechSynthesis' in window && speechSynthesis.speaking) speechSynthesis.cancel(); clockT = Date.now(); if (prev !== parse().r || parse().r === 'video') { DR = null; CS = null; SIMS = null; VQ = {}; EP = null; SN = null; if (CREC) micStop(true); } render(); window.scrollTo(0, 0); });
 
 // ================= HOY =================
 const vidDone = slug => S.videos[slug] && S.videos[slug].score != null;
@@ -302,6 +315,7 @@ function retestDue() { return RETESTS.find(t => dayNum() >= t.week * 7 - 3 && !S
 function vHoy() {
   const d = day(), n = activeDone(today()), fe = focusErrors(), due = dueCards().length, ms = MILESTONES.find(m => m.w === weekNum()), rt = retestDue(), sp = speakPromptToday(), nv = nextVideo();
   const sub = {
+    clase: S.classRun ? 'Tienes una clase a medias' : aiKey() ? 'Te escucha y te corrige' : 'Conéctala en 2 minutos',
     cards: due ? due + ' para repasar + nuevas' : 'Palabras nuevas de hoy',
     drill: 'Hoy: ' + fe.map(e => e.t).join(' + '),
     listen: (vidDone(nv.slug) ? 'Repaso ' : 'Vídeo ') + nv.lvl + ': ' + nv.title + ' (' + nv.who + ')',
@@ -310,16 +324,17 @@ function vHoy() {
   };
   const missingSpeak = DIAGNOSIS.skills.speaking == null, d1done = S.d1 && S.d1['d1-0'] && S.d1['d1-1'];
   return `
-  <div class="hero"><div><div class="muted">Día ${dayNum()} · Semana ${weekNum()} de 12</div><h2>${n === 5 ? '¡Hoy ya está! 🔥' : n ? 'Vas por ' + n + ' de 5' : 'Tu plan de hoy'}</h2></div>
-    <div class="ring" style="--p:${n * 20}"><b>${n}/5</b></div></div>
+  ${homeTop()}
   ${missingSpeak && !d1done ? `<div class="card hi"><h2>🎙️ Falta tu speaking del diagnóstico</h2><p>Graba tus dos respuestas del día 1 (también quedan como tu "antes"):</p><a class="btn full" href="#speak/dia1">Hacerlo ahora</a></div>` : ''}
   ${missingSpeak && d1done && !S.d1seen ? `<div class="card"><h2>✓ Speaking del diagnóstico grabado</h2><p class="muted">Mándalo a corregir a Gemini con los botones de cada grabación y apunta el nivel que te dé en Progreso (o pásamelo).</p><div class="row"><a class="btn small" href="#speak/dia1">Ver mis grabaciones</a><button class="btn ghost small" data-act="d1seen">Ya está</button></div></div>` : ''}
-  ${rt ? `<div class="card hi"><h2>📈 Toca ${rt.title}</h2><p class="muted">35 minutos. Hoy cuenta como tu día completo.</p><a class="btn full" href="#test/${rt.id}">Empezar re-test</a></div>` : ''}
-  <div class="card"><div class="row sp"><h2>45 min activos</h2><span class="muted">${d.min} min hechos</span></div>
+  ${rt ? `<div class="card hi"><h2>📈 Toca ${rt.title}</h2><p class="muted">35 minutos. Cuenta como tu día completo y como tu examen de la semana.</p><a class="btn full" href="#test/${rt.id}">Empezar re-test</a></div>` : ''}
+  <details class="card plan" ${dayOk(today()) ? 'open' : ''}><summary>Plan completo <span class="muted">${n}/${Object.keys(BLOCKS).length} · ${dayMin(today())} min hoy</span></summary>
+    <p class="muted">Para los días con ganas. Lo que hagas deslizando también suma aquí.</p>
     ${Object.entries(BLOCKS).map(([id, b]) => `<div class="task"><button class="check ${d.done[id] ? 'on' : ''}" data-act="toggle" data-id="${id}" aria-label="Marcar ${b.n}">${d.done[id] ? '✓' : ''}</button>
       <a class="body" href="${b.go}"><b>${b.i} ${b.n}</b> <span class="tag">${b.min} min</span><div class="muted">${esc(sub[id])}</div></a></div>`).join('')}
-  </div>
-  <div class="stats"><div class="stat"><b>${streak()}</b><span>días seguidos</span></div><div class="stat"><b>${learnedCount()}</b><span>palabras aprendidas</span></div><div class="stat"><b>${lastWpm() || '—'}</b><span>palabras/min</span></div></div>
+  </details>
+  ${extraCard()}
+  <div class="stats"><div class="stat"><b>${totalHours().toFixed(1)}</b><span>horas totales</span></div><div class="stat"><b>${learnedCount()}</b><span>palabras aprendidas</span></div><div class="stat"><b>${lastWpm() || '—'}</b><span>palabras/min</span></div></div>
   ${ms ? `<div class="card" style="margin-top:14px"><h2>🎯 Hito de la semana ${ms.w}: ${ms.t}</h2>${ms.k.map((k, i) => msRow(ms.w, i, k)).join('')}</div>` : ''}`;
 }
 const msRow = (w, i, k) => `<label class="msrow"><input type="checkbox" data-act="ms" data-k="${w}-${i}" ${S.ms[w + '-' + i] ? 'checked' : ''}> <span>${esc(k)}</span></label>`;
@@ -329,10 +344,16 @@ const lastWpm = () => { const l = S.speak.filter(s => s.secs >= 30).slice(-5); r
 function vPractica() {
   const fe = focusErrors();
   return `<div class="grid2">
+    <a class="tile" href="#clase"><span class="i">👩‍🏫</span><b>Clase con Emma</b><span>Te escucha y te corrige</span></a>
+    <a class="tile" href="#sonidos"><span class="i">👄</span><b>Sonidos</b><span>Pronunciación, uno a uno</span></a>
+    <a class="tile" href="#escribir"><span class="i">✍️</span><b>Escribir</b><span>Con corrección</span></a>
+    <a class="tile" href="#intensivo"><span class="i">🏕️</span><b>Intensivo de finde</b><span>${S.intens ? fmt(S.intens.sat) : 'Elige fecha'}</span></a>
     <a class="tile" href="#drill"><span class="i">🎯</span><b>Tus errores</b><span>Hoy: ${esc(fe[0].t)}</span></a>
     <a class="tile" href="#vocab"><span class="i">🗂️</span><b>Tarjetas</b><span>${dueCards().length} para repasar</span></a>
     <a class="tile" href="#shadow"><span class="i">🗣️</span><b>Shadowing</b><span>Escucha, repite, puntuación</span></a>
     <a class="tile" href="#listen"><span class="i">🎧</span><b>Listening</b><span>${VIDS.filter(v => vidDone(v.slug)).length}/${VIDS.length} vídeos · B1 a C2</span></a>
+    <a class="tile" href="#serie"><span class="i">📺</span><b>La serie</b><span>${epDone()}/${SERIES.length} episodios</span></a>
+    <a class="tile" href="#examen"><span class="i">📝</span><b>Examen semanal</b><span>Cada ${DOW[S.examDow]}</span></a>
     <a class="tile" href="#errores"><span class="i">🗺️</span><b>Mapa de errores</b><span>Reglas y dominio</span></a>
     <a class="tile" href="#speak"><span class="i">🎙️</span><b>Hablar</b><span>Monólogo + detector</span></a>
   </div>
@@ -351,7 +372,7 @@ function buildDrill(ids) {
     const scored = e.items.map((it, i) => ({ e, it, i, k: id + i, s: (S.itemMiss[id + i] || 0) * 2 + Math.random() }));
     scored.sort((a, b) => b.s - a.s).slice(0, ids.length === 1 ? 8 : 4).forEach(x => items.push(x));
   });
-  return { items: shuffle(items), i: 0, ans: null, ok: 0, ids };
+  return { items: shuffle(items), i: 0, ans: null, ok: 0, ids, seed: Math.random() };
 }
 function vDrill(a) {
   if (!DR || (a && DR.ids.join() !== a)) DR = buildDrill(a ? [a] : focusErrors().map(e => e.id));
@@ -364,7 +385,7 @@ function vDrill(a) {
   const x = DR.items[DR.i], it = x.it;
   let body;
   if (it.mc) {
-    body = `<p class="q">${esc(it.mc)}</p>` + it.o.map((o, i) => `<button class="opt ${DR.ans != null ? (i === it.c ? 'good' : i === DR.ans ? 'bad' : '') : ''}" data-act="mc" data-i="${i}" ${DR.ans != null ? 'disabled' : ''}>${esc(o)}</button>`).join('');
+    body = `<p class="q">${esc(it.mc)}</p>` + ordOf(it.o.length, x.k + DR.seed).map(i => [it.o[i], i]).map(([o, i]) => `<button class="opt ${DR.ans != null ? (i === it.c ? 'good' : i === DR.ans ? 'bad' : '') : ''}" data-act="mc" data-i="${i}" ${DR.ans != null ? 'disabled' : ''}>${esc(o)}</button>`).join('');
   } else {
     body = `<p class="muted">Escribe la frase bien${it.h ? ' ' + esc(it.h) : ''}:</p><p class="q wrong">${esc(it.fix)}</p>
       <textarea id="fixin" rows="2" autocapitalize="sentences" ${DR.ans != null ? 'disabled' : ''} placeholder="Escríbela correcta…">${esc(DR.typed || '')}</textarea>`;
@@ -380,10 +401,14 @@ function vDrill(a) {
   return `<div class="row sp"><span class="tag">${esc(x.e.t)}</span><span class="muted">${DR.i + 1}/${DR.items.length}</span></div>
     <div class="bar"><i style="width:${100 * DR.i / DR.items.length}%"></i></div><div class="card">${body}${fb}</div>`;
 }
-function drillRecord(ok) {
-  const x = DR.items[DR.i], st = errState(x.e.id);
+function errRecord(id, i, ok) {
+  const st = errState(id), k = id + i;
   st.hist.push(ok ? 1 : 0); if (st.hist.length > 40) st.hist.shift();
-  S.itemMiss[x.k] = ok ? Math.max(0, (S.itemMiss[x.k] || 0) - 1) : (S.itemMiss[x.k] || 0) + 1;
+  S.itemMiss[k] = ok ? Math.max(0, (S.itemMiss[k] || 0) - 1) : (S.itemMiss[k] || 0) + 1;
+}
+function drillRecord(ok) {
+  const x = DR.items[DR.i];
+  errRecord(x.e.id, x.i, ok);
   if (ok) DR.ok++;
   if (DR.i === DR.items.length - 1) markDone('drill');
   save();
@@ -397,33 +422,37 @@ function vErrores() {
 
 // ---------- tarjetas (repetición espaciada) ----------
 const IV = [0, 1, 3, 7, 14, 30, 60, 120];
-const NEW_PER_DAY = 8;
+const NEW_PER_DAY = 10;
 const pool = () => [...VOCAB, ...S.mine];
 const dueCards = () => pool().filter(c => S.cards[c.id] && S.cards[c.id].due <= today());
 const learnedCount = () => Object.values(S.cards).filter(c => c.box >= 3).length;
+const MAX_REVIEW = 20; // tope por sesión: si vuelves tras unos días, no te espera una montaña
 let CS = null;
+const cardOrder = () => ({ diag: 0, mine: 0, job: 1, real: 2, c1: 4, data: S.track === 'buy' ? 3 : 2, buy: S.track === 'data' ? 3 : 2 });
 function buildCards() {
-  const order = { diag: 0, mine: 0, job: 1, data: S.track === 'buy' ? 3 : 2, buy: S.track === 'data' ? 3 : 2 };
-  const newToday = Object.values(S.cards).filter(c => c.added === today()).length;
-  const fresh = pool().filter(c => !S.cards[c.id]).sort((a, b) => order[a.t] - order[b.t]).slice(0, Math.max(0, NEW_PER_DAY - newToday));
-  return { q: [...shuffle(dueCards()), ...fresh].map(c => c.id), show: false, n: 0 };
+  return { q: [...shuffle(dueCards()).slice(0, MAX_REVIEW), ...freshCards().slice(0, newQuota())].map(c => c.id), show: false, n: 0 };
 }
 function vVocab(a) {
   if (a === 'add') return vAddWord();
   if (!CS) CS = buildCards();
   if (!CS.q.length) return `<div class="card flash"><div class="big">✓ Al día</div><p>${CS.n ? 'Has repasado ' + CS.n + ' tarjetas.' : 'No tienes tarjetas pendientes hoy.'} Mañana vuelven las que tocan.</p></div>
     <a class="btn ghost full" href="#vocab/add">＋ Añadir una palabra mía</a>${vocabList()}`;
-  const c = pool().find(x => x.id === CS.q[0]), st = S.cards[c.id], isNew = !st;
-  return `<div class="row sp"><span class="tag">${isNew ? 'NUEVA' : 'repaso'} · ${({ diag: 'de tu diagnóstico', buy: 'buying', data: 'data', job: 'entrevistas', mine: 'tuya' })[c.t]}</span><span class="muted">${CS.q.length} quedan</span></div>
-    <div class="card flash card-word"><div class="big">${esc(c.en)}</div><button class="btn ghost small" data-act="say" data-t="${esc(c.en + '. ' + (c.ex || ''))}">🔊</button>
-      <p class="ex">${esc(c.ex || '')}</p>${CS.show ? `<p class="es">${esc(c.es)}</p>` : ''}</div>
+  const c = pool().find(x => x.id === CS.q[0]), st = S.cards[c.id], isNew = !st, rev = !!st && st.box >= 2; // las que ya conoces, al revés: del español al inglés
+  return `<div class="row sp"><span class="tag">${isNew ? 'NUEVA' : 'repaso'} · ${({ diag: 'de tu diagnóstico', buy: 'buying', data: 'data', job: 'entrevistas', real: 'día a día', c1: 'nivel C1', mine: 'tuya' })[c.t]}</span><span class="muted">${CS.q.length} quedan</span></div>
+    <div class="card flash card-word"><div class="big">${esc(rev ? c.es : c.en)}</div>${rev && !CS.show ? '' : `<button class="btn ghost small" data-act="say" data-t="${esc(c.en + '. ' + (c.ex || ''))}">🔊</button>
+      <p class="ex">${esc(c.ex || '')}</p>`}${CS.show ? `<p class="es">${esc(rev ? c.en : c.es)}</p>` : ''}</div>
     ${CS.show ? `<div class="row3"><button class="btn warn" data-act="card" data-g="0">No me acordaba</button><button class="btn" data-act="card" data-g="1">Bien</button><button class="btn ghost" data-act="card" data-g="2">Fácil</button></div>`
-      : `<button class="btn full" data-act="reveal">Ver significado</button><p class="muted" style="text-align:center;margin-top:8px">Antes de girarla, di el significado en voz alta.</p>`}`;
+      : `<button class="btn full" data-act="reveal">${rev ? 'Ver en inglés' : 'Ver significado'}</button><p class="muted" style="text-align:center;margin-top:8px">${rev ? 'Dilo en inglés en voz alta, dentro de una frase, antes de girarla.' : 'Antes de girarla, di el significado en voz alta.'}</p>`}`;
+}
+function srGrade(id, g) {
+  const st = S.cards[id] || (S.cards[id] = { box: 0, due: today(), added: today() });
+  st.last = today();
+  if (g === 0) { st.box = 0; st.due = today(); }
+  else { st.box = Math.min(IV.length - 1, st.box + g); st.due = addDays(today(), IV[st.box]); }
 }
 function cardGrade(g) {
-  const id = CS.q.shift(), st = S.cards[id] || (S.cards[id] = { box: 0, due: today(), added: today() });
-  if (g === 0) { st.box = 0; st.due = today(); CS.q.splice(Math.min(3, CS.q.length), 0, id); }
-  else { st.box = Math.min(IV.length - 1, st.box + g); st.due = addDays(today(), IV[st.box]); }
+  const id = CS.q.shift(); srGrade(id, g);
+  if (g === 0) CS.q.splice(Math.min(3, CS.q.length), 0, id);
   CS.n++; CS.show = false;
   if (CS.n >= 12 || !CS.q.length) markDone('cards');
   save();
@@ -475,7 +504,7 @@ function vVideo(a) {
   const v = a === '' ? nextVideo() : VIDS.find(x => x.slug === a); if (!v) return '<p>No existe.</p>';
   const st = S.videos[v.slug], checked = st && st.ans;
   if (checked && !Object.keys(VQ).length) VQ = { ...st.ans };
-  const qs = v.qs.map((q, k) => `<div class="card"><p class="q">${k + 1}. ${esc(q.q)}</p>${[...q.o, 'No lo sé'].map((o, oi) => { const val = oi === q.o.length ? -1 : oi; let cls = VQ[k] === val ? 'sel' : ''; if (checked) cls = val === q.c ? 'good' : VQ[k] === val ? 'bad' : ''; return `<button class="opt ${cls} ${val === -1 ? 'idk' : ''}" data-act="vans" data-q="${k}" data-v="${val}" ${checked ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>`).join('');
+  const qs = v.qs.map((q, k) => `<div class="card"><p class="q">${k + 1}. ${esc(q.q)}</p>${shown(q.o, q.q).map(val => { const o = val < 0 ? 'No lo sé' : q.o[val]; let cls = VQ[k] === val ? 'sel' : ''; if (checked) cls = val === q.c ? 'good' : VQ[k] === val ? 'bad' : ''; return `<button class="opt ${cls} ${val === -1 ? 'idk' : ''}" data-act="vans" data-q="${k}" data-v="${val}" ${checked ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>`).join('');
   const all = v.qs.every((_, k) => VQ[k] !== undefined);
   return `<div class="card"><div class="row sp"><span class="tag">${v.lvl} · acento ${esc(v.acc)}</span>${st && st.score != null ? `<b>${st.score}%</b>` : ''}</div>
     <h2 style="margin-top:8px">${esc(v.title)}</h2><p class="muted">${esc(v.who)} · ${esc(v.why)}</p>
@@ -494,7 +523,7 @@ function vVideo(a) {
 
 // ---------- hablar ----------
 function vSpeak(a) {
-  if (a === 'ia') return `<div class="card hi"><h2>Que una IA te escuche y te corrija</h2>
+  if (a === 'ia') return `<a class="btn full" style="margin-bottom:14px" href="#clase">👩‍🏫 Más fácil: conecta a Emma y corrige dentro de la app</a><div class="card hi"><h2>Que una IA te escuche y te corrija</h2>
     <p>Yo (Claude) todavía no puedo escuchar archivos de audio, y el dictado del móvil «arregla» lo que dices. <b>Gemini</b> (la IA de Google, gratis) sí escucha el audio tal cual, así que puede corregirte la pronunciación de verdad.</p>
     <ol><li>Instala la app <b>Gemini</b> en el iPhone y entra con tu cuenta personal de Google.</li>
       <li>Graba tu respuesta aquí, en la app de inglés.</li>
@@ -510,10 +539,12 @@ function vSpeak(a) {
       qs.map((q, i) => `<div class="card"><h2>${i + 1}. ${esc(q)}</h2><button class="btn ghost small" data-act="say" data-t="${esc(q)}">🔊 Oír la pregunta</button><div style="margin-top:6px">${recBox(q, 'd1-' + i, 'Día 1 · ' + q)}</div></div>`).join('');
   }
   const sp = a || speakPromptToday().p, why = a ? '' : speakPromptToday().why;
+  const talk = a ? '' : talkCard();
   const prompts = [...new Set([speakPromptToday().p, ...trackQs().slice(0, 4).map(q => q.q), ...focusErrors().flatMap(e => e.speak)])];
   return `<div class="card"><span class="tag">${esc(why || 'elegida por ti')}</span><h2 style="margin-top:8px">${esc(sp)}</h2>
     <p class="muted">Habla 1–2 minutos sin parar. Si te bloqueas: «Let me think…», «What I mean is…», y sigue.</p>
     ${recBox(sp, 'free:' + sp)}${dictBox(sp, 'free')}</div>
+  ${talk}
   <div class="card"><h2>Otras preguntas</h2>${prompts.filter(p => p !== sp).slice(0, 8).map(p => `<a class="wl link" href="#speak/${encodeURIComponent(p)}">${esc(p)}</a>`).join('')}</div>
   <a class="btn ghost full" href="#recs">🎧 Antes y después (todas tus grabaciones)</a>
   ${S.speak.filter(s => s.secs >= 30).length > 1 ? `<div class="card" style="margin-top:14px"><h2>Palabras por minuto</h2>${spark(S.speak.filter(s => s.secs >= 30).map(s => s.wpm), 160)}<p class="muted">Media últimas 5: ${lastWpm()} · objetivo semana 6: 100</p></div>` : ''}`;
@@ -571,10 +602,10 @@ const PCT_LVL = p => p < .3 ? 2 : p < .45 ? 2.5 : p < .6 ? 3 : p < .72 ? 3.5 : p
 const RT_STEPS = ['grammar', 'vocab', 'reading', 'listening', 'write', 'speak', 'done'];
 function vTest(a) {
   const f = RETESTS.find(t => t.id === a);
-  if (!f) return `<div class="card"><h2>Re-tests</h2><p class="muted">Cada 4 semanas, para ver tu evolución en la gráfica.</p>${RETESTS.map(t => { const done = S.tests.find(x => x.form === t.id); return `<div class="task"><div class="body"><b>${esc(t.title)}</b><div class="muted">${done ? 'Hecho el ' + fmt(done.date) : 'Disponible desde el día ' + (t.week * 7 - 3)}</div></div><a class="btn small ${done ? 'ghost' : ''}" href="#test/${t.id}">${done ? 'Repetir' : 'Hacer'}</a></div>`; }).join('')}<p class="muted">El de la semana 12 te lo prepararé nuevo en la sesión de inglés.</p></div>`;
+  if (!f) return `<div class="card"><h2>Re-tests</h2><p class="muted">Cada 4 semanas, para ver tu evolución en la gráfica.</p>${RETESTS.map(t => { const done = S.tests.find(x => x.form === t.id); return `<div class="task"><div class="body"><b>${esc(t.title)}</b><div class="muted">${done ? 'Hecho el ' + fmt(done.date) : 'Disponible desde el día ' + (t.week * 7 - 3)}</div></div><a class="btn small ${done ? 'ghost' : ''}" href="#test/${t.id}">${done ? 'Repetir' : 'Hacer'}</a></div>`; }).join('')}</div>`;
   if (!RT || RT.f.id !== f.id) RT = { f, step: 0, ans: {}, plays: 0, write: '' };
   const step = RT_STEPS[RT.step], head = `<div class="row sp"><span class="tag">${esc(f.title)}</span><span class="muted">Parte ${Math.min(RT.step + 1, 6)}/6</span></div><div class="bar"><i style="width:${100 * RT.step / 6}%"></i></div>`;
-  const mcList = (key, qs) => qs.map((q, qi) => `<div class="card"><p class="q">${qi + 1}. ${esc(q.q)}</p>${[...q.o, 'No lo sé'].map((o, oi) => { const v = oi === q.o.length ? -1 : oi; return `<button class="opt ${RT.ans[key + qi] === v ? 'sel' : ''} ${v === -1 ? 'idk' : ''}" data-act="rtans" data-k="${key + qi}" data-v="${v}">${esc(o)}</button>`; }).join('')}</div>`).join('');
+  const mcList = (key, qs) => qs.map((q, qi) => `<div class="card"><p class="q">${qi + 1}. ${esc(q.q)}</p>${shown(q.o, q.q).map(v => { const o = v < 0 ? 'No lo sé' : q.o[v]; return `<button class="opt ${RT.ans[key + qi] === v ? 'sel' : ''} ${v === -1 ? 'idk' : ''}" data-act="rtans" data-k="${key + qi}" data-v="${v}">${esc(o)}</button>`; }).join('')}</div>`).join('');
   const allAns = (key, qs) => qs.every((_, qi) => RT.ans[key + qi] !== undefined);
   const next = (ok) => `<button class="btn full" data-act="rtnext" ${ok ? '' : 'disabled'}>Siguiente parte →</button>`;
   if (step === 'grammar') return head + `<p class="muted">Gramática. Si no lo sabes, «No lo sé»: adivinar falsea tu gráfica.</p>` + mcList('g', f.grammar) + next(allAns('g', f.grammar));
@@ -595,7 +626,10 @@ function rtFinish() {
   const f = RT.f, score = (key, qs) => qs.filter((q, qi) => RT.ans[key + qi] === q.c).length / qs.length;
   RT.date = today();
   const t = { date: RT.date, form: f.id, label: f.title, skills: { grammar: PCT_LVL(score('g', f.grammar)), vocab: PCT_LVL(score('v', f.vocab)), reading: PCT_LVL(score('r', f.reading.qs)), listening: PCT_LVL(score('l', f.listening.qs)), writing: null, speaking: null }, write: RT.write, speakText: SP && SP.result ? SP.result.text : '' };
-  S.tests.push(t); Object.keys(BLOCKS).forEach(b => markDone(b)); save();
+  S.tests.push(t); Object.keys(BLOCKS).filter(b => b !== 'clase').forEach(b => markDone(b, true, 0)); day().exam = true; day().sec = (day().sec || 0) + 35 * 60;
+  // El re-test vale como examen de la semana
+  const ex = examState(); if (!examRec(ex.week) && (ex.open || ex.inDays < 7)) S.exams.push({ week: ex.week, date: today(), retest: true, pct: Math.round(100 * (score('g', f.grammar) + score('v', f.vocab) + score('r', f.reading.qs) + score('l', f.listening.qs)) / 4) });
+  save();
   RT.step = RT_STEPS.length - 1;
 }
 
@@ -624,15 +658,17 @@ function spark(vals, max) {
 }
 function vProgreso() {
   const last = allTests().slice(-1)[0], cur = id => { const s = series(id); return s.length ? s[s.length - 1].v : null; };
-  const actDays = Object.keys(S.days).filter(k => activeDone(k) >= 3).length, mins = Object.values(S.days).reduce((a, d) => a + (d.min || 0), 0);
-  return `<div class="card"><h2>Tu nivel por destreza</h2>${chart()}
+  const actDays = Object.keys(S.days).filter(dayOk).length;
+  return `${c1Card()}<div class="card"><h2>Tu nivel por destreza</h2>${chart()}
     <div class="lv">${SKILLS.map(s => `<div><span>${s.n}</span><b style="color:${s.c}">${lvl(cur(s.id))}</b></div>`).join('')}</div>
-    <p class="muted">Último test: ${esc(last.label)} (${fmt(last.date)}). ${retestDue() ? '<a href="#test/' + retestDue().id + '">¡Te toca re-test!</a>' : 'Próximo re-test: ' + (RETESTS.find(t => !S.tests.some(x => x.form === t.id)) ? 'día ' + (RETESTS.find(t => !S.tests.some(x => x.form === t.id)).week * 7 - 3) : 'semana 12')}</p>
+    <p class="muted">Último test: ${esc(last.label)} (${fmt(last.date)}). ${retestDue() ? '<a href="#test/' + retestDue().id + '">¡Te toca re-test!</a>' : 'Próximo re-test: ' + (RETESTS.find(t => !S.tests.some(x => x.form === t.id)) ? 'día ' + (RETESTS.find(t => !S.tests.some(x => x.form === t.id)).week * 7 - 3) : 'ya los has hecho todos')}</p>
     <div class="row"><a class="btn small" href="#test">Re-tests</a><button class="btn ghost small" data-act="gradeform">＋ Apuntar nota de tu entrenadora</button></div><div id="gradeform"></div></div>
-  <div class="stats"><div class="stat"><b>${actDays}</b><span>días entrenados</span></div><div class="stat"><b>${Math.round(mins / 60 * 10) / 10}</b><span>horas activas</span></div><div class="stat"><b>${learnedCount()}</b><span>palabras aprendidas</span></div></div>
-  <div class="card" style="margin-top:14px"><h2>Tus errores</h2>${ERRORS.map(e => { const m = mastery(e.id); return `<div class="eb"><span>${esc(e.t)}</span><div class="bar"><i style="width:${m == null ? 0 : m * 100}%"></i></div><b>${m == null ? '—' : Math.round(m * 100) + '%'}</b></div>`; }).join('')}</div>
+  <div class="stats"><div class="stat"><b>${actDays}</b><span>días entrenados</span></div><div class="stat"><b>${totalHours().toFixed(1)}</b><span>horas totales</span></div><div class="stat"><b>${learnedCount()}</b><span>palabras aprendidas</span></div></div>
+  <div style="margin-top:14px">${examHist()}</div>
+  <div class="card"><h2>Tus errores</h2>${ERRORS.map(e => { const m = mastery(e.id); return `<div class="eb"><span>${esc(e.t)}</span><div class="bar"><i style="width:${m == null ? 0 : m * 100}%"></i></div><b>${m == null ? '—' : Math.round(m * 100) + '%'}</b></div>`; }).join('')}</div>
   <div class="card"><h2>Diagnóstico inicial</h2>${SKILLS.map(s => `<p><b>${s.n} · ${lvl(DIAGNOSIS.skills[s.id])}</b><br><span class="muted">${esc(DIAGNOSIS.notes[s.id])}</span></p>`).join('')}</div>
   <div class="card"><h2>Hitos de las 12 semanas</h2>${MILESTONES.map(m => `<details ${m.w === weekNum() ? 'open' : ''}><summary>${m.w === weekNum() ? '👉 ' : m.k.every((_, i) => S.ms[m.w + '-' + i]) ? '✅ ' : ''}Semana ${m.w}: ${esc(m.t)}</summary><div>${m.k.map((k, i) => msRow(m.w, i, k)).join('')}</div></details>`).join('')}</div>
+  <a class="btn ghost full" style="margin-bottom:8px" href="#habito">📵 Trucos para que no te dé pereza</a>
   <a class="btn ghost full" href="#ajustes">⚙️ Ajustes y copia de seguridad</a>`;
 }
 function vAjustes() {
@@ -697,7 +733,7 @@ const ACT = {
   // re-test
   rtans: el => { RT.ans[el.dataset.k] = +el.dataset.v; const y = window.scrollY; render(); window.scrollTo(0, y); },
   rtnext: () => { RT.step++; render(); window.scrollTo(0, 0); },
-  rtplay: () => { if (RT.plays >= 2) return; RT.plays++; say(RT.f.listening.text, 1); render(); },
+  rtplay: () => { if (RT.plays >= 2) return; RT.plays++; sayLong(RT.f.listening.text, 1); render(); },
   rtwrite: () => { RT.write = $('#rtw').value; detect(RT.write, true); RT.step++; render(); window.scrollTo(0, 0); },
   rtfinish: () => { if (SP && SP.running) { speakStop(); setTimeout(() => { rtFinish(); render(); }, 800); return; } rtFinish(); render(); window.scrollTo(0, 0); },
   // progreso
@@ -706,6 +742,7 @@ const ACT = {
   savesettings: () => { S.accent = val('acc'); S.rate = +val('rate'); if (val('start')) S.start = val('start'); save(); toast('Guardado'); render(); },
   export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'ingles-amy-' + today() + '.json'; a.click(); }
 };
+Object.assign(ACT, HACT, CACT);
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
   if (el.tagName === 'INPUT' && el.type === 'checkbox') return;
@@ -717,5 +754,11 @@ document.addEventListener('change', e => {
   if (el.id === 'imp' && el.files[0]) { const r = new FileReader(); r.onload = () => { try { S = Object.assign(fresh(), JSON.parse(r.result)); save(); toast('Copia restaurada'); render(); } catch (x) { toast('Ese archivo no vale'); } }; r.readAsText(el.files[0]); }
 });
 $('#back').addEventListener('click', () => { location.hash = '#' + (PARENT[R.r] || 'hoy'); });
+// Sin decisiones: si hoy aún no has hecho nada, la app se abre directamente en el scroll
+if (!location.hash && S.onb && !dayOk(today()) && !examState().open) history.replaceState(null, '', '#feed');
+S.onb = true; save();
 render();
+// Si la app se quedó abierta de ayer, empieza el día nuevo
+let seenDay = today();
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; clockT = Date.now(); if (seenDay === today()) return; seenDay = today(); CS = null; DR = null; EP = null; if (R.r === 'hoy' && !examState().open && !S.examRun) location.hash = '#feed'; else render(); });
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });

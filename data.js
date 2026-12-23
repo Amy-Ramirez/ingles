@@ -422,7 +422,7 @@ const RETESTS = [
     write: 'Write 150–200 words: "Is fast fashion worth it?" Give your opinion, one argument against it, and what you would change if you worked as a buyer.',
     speak: 'Answer in 2 minutes: "Tell me about a time you worked under pressure." Use the STAR method.' }
 ];
-// Semana 12: usaremos una versión nueva (pídela en la sesión de inglés).
+// El re-test 3 (semana 12) está en extra.js.
 
 // ---------- LISTENING: VÍDEOS ELEGIDOS PARA TI (charlas TED reales) ----------
 // Cada lección: un tramo de 3–4 min, preguntas (c = índice correcto), vocabulario clave y un resumen en voz alta.
