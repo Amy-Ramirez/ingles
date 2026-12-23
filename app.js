@@ -234,10 +234,13 @@ async function openMic() {
   } catch (e) { audioMode('auto'); throw e; }
 }
 const closeMic = st => { st.getTracks().forEach(t => t.stop()); audioMode('auto'); };
+// Si un paso se atasca, falla a tiempo en vez de esperar para siempre
+const limit = (p, ms, e) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(e || new Error('tiempo agotado')), ms); })]).finally(() => clearTimeout(t)); };
+const decode = async blob => limit(new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer()), 6000);
 // Duración y volumen reales del audio (null si el navegador no sabe leerlo)
 async function audioInfo(blob) {
   try {
-    const b = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer()), d = b.getChannelData(0); let peak = 0;
+    const b = await decode(blob), d = b.getChannelData(0); let peak = 0;
     for (let i = 0; i < d.length; i += 4) { const v = Math.abs(d[i]); if (v > peak) peak = v; }
     return { secs: b.duration, peak };
   } catch (e) { return null; }
@@ -285,7 +288,9 @@ async function recStart(label, ctx = 'free', prompt = label, retry = false) {
     render();
   } catch (e) { closeMic(st); MR = null; MRctx = null; recBusy = false; render(); toast('No se pudo empezar a grabar (' + e.name + ')'); }
 }
-function recStop() { if (MR && MR.state !== 'inactive') { MR.byUser = true; MR.stop(); } }
+// stop() no siempre avisa en iPhone: si en 1,5 s no lo ha hecho, seguimos igualmente (onstop solo actúa una vez)
+const stopRec = m => { try { if (m.state !== 'inactive') m.stop(); } catch (e) { } setTimeout(() => m.onstop(), 1500); };
+function recStop() { if (MR && !MR.byUser) { MR.byUser = true; stopRec(MR); } }
 // Las instrucciones para que una IA escuche el audio entero y corrija de verdad
 const aiPrompt = q => `Eres mi profesora de inglés. Soy española, tengo un nivel B1 y me estoy preparando para entrevistas de trabajo en Londres (puestos de data y de buying & merchandising en moda).
 
@@ -540,18 +545,13 @@ function vListen() {
   <div class="card"><h2>Cómo se hace (12 min)</h2><ol>${LISTEN_STEPS.map(m => `<li>${m}</li>`).join('')}</ol>
     <p class="muted">Cada semana te pondré vídeos nuevos desde la sesión de inglés.</p></div>`;
 }
-function vVideo(a) {
-  const v = a === '' ? nextVideo() : VIDS.find(x => x.slug === a); if (!v) return '<p>No existe.</p>';
+// Las preguntas van aparte (#vrest): así se redibujan sin reiniciar el vídeo
+function vRest(v) {
   const st = S.videos[v.slug], checked = st && st.ans;
   if (checked && !Object.keys(VQ).length) VQ = { ...st.ans };
   const qs = v.qs.map((q, k) => `<div class="card"><p class="q">${k + 1}. ${esc(q.q)}</p>${shown(q.o, q.q).map(val => { const o = val < 0 ? 'No lo sé' : q.o[val]; let cls = VQ[k] === val ? 'sel' : ''; if (checked) cls = val === q.c ? 'good' : VQ[k] === val ? 'bad' : ''; return `<button class="opt ${cls} ${val === -1 ? 'idk' : ''}" data-act="vans" data-q="${k}" data-v="${val}" ${checked ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>`).join('');
   const all = v.qs.every((_, k) => VQ[k] !== undefined);
-  return `<div class="card"><div class="row sp"><span class="tag">${v.lvl} · acento ${esc(v.acc)}</span>${st && st.score != null ? `<b>${st.score}%</b>` : ''}</div>
-    <h2 style="margin-top:8px">${esc(v.title)}</h2><p class="muted">${esc(v.who)} · ${esc(v.why)}</p>
-    <div class="video"><iframe src="https://embed.ted.com/talks/${v.slug}" title="${esc(v.title)}" allow="autoplay; fullscreen; encrypted-media" loading="lazy"></iframe></div>
-    <p class="hl">▶ Mira <b>del ${v.from} al ${v.to}</b> sin subtítulos (2 veces como máximo) y responde.</p>
-    <a class="go" href="https://www.ted.com/talks/${v.slug}" target="_blank" rel="noopener">¿No carga? Ábrelo en TED ↗</a></div>
-  ${qs}
+  return `${qs}
   ${checked ? `<div class="card hi"><h2>${st.score >= 80 ? '¡Muy bien! ' : st.score >= 50 ? 'Bien. ' : 'Normal al principio. '}${st.score}%</h2>
       <p>Ahora vuelve a verlo con <b>subtítulos en inglés</b> (botón CC) y busca las respuestas que fallaste.</p>
       <button class="btn ghost small" data-act="vredo" data-s="${v.slug}">Repetir preguntas</button></div>
@@ -560,6 +560,17 @@ function vVideo(a) {
     <div class="card"><h2>Resúmelo en voz alta (30–60 s)</h2><p>${esc(v.sum)}</p><a class="btn ghost full" href="#speak/${encodeURIComponent(v.sum)}">🎙️ Ir a hablar</a></div>`
     : `<button class="btn full" data-act="vcheck" data-s="${v.slug}" ${all ? '' : 'disabled'}>Ver resultados</button>`}`;
 }
+function vVideo(a) {
+  const v = a === '' ? nextVideo() : VIDS.find(x => x.slug === a); if (!v) return '<p>No existe.</p>';
+  const st = S.videos[v.slug];
+  return `<div class="card"><div class="row sp"><span class="tag">${v.lvl} · acento ${esc(v.acc)}</span>${st && st.score != null ? `<b>${st.score}%</b>` : ''}</div>
+    <h2 style="margin-top:8px">${esc(v.title)}</h2><p class="muted">${esc(v.who)} · ${esc(v.why)}</p>
+    <p class="hl">▶ Mira <b>del ${v.from} al ${v.to}</b> sin subtítulos (2 veces como máximo). Puedes responder mientras lo escuchas.</p>
+    <a class="go" href="https://www.ted.com/talks/${v.slug}" target="_blank" rel="noopener">¿No carga? Ábrelo en TED ↗</a></div>
+  <div class="video vstick"><iframe src="https://embed.ted.com/talks/${v.slug}" title="${esc(v.title)}" allow="autoplay; fullscreen; encrypted-media"></iframe></div>
+  <div id="vrest">${vRest(v)}</div>`;
+}
+const redrawRest = slug => { $('#vrest').innerHTML = vRest(VIDS.find(x => x.slug === slug)); };
 
 // ---------- hablar ----------
 function vSpeak(a) {
@@ -711,7 +722,7 @@ function vProgreso() {
   <a class="btn ghost full" style="margin-bottom:8px" href="#habito">📵 Trucos para que no te dé pereza</a>
   <a class="btn ghost full" href="#ajustes">⚙️ Ajustes y copia de seguridad</a>`;
 }
-const APP_V = 8; // igual que en sw.js
+const APP_V = 9; // igual que en sw.js
 function vAjustes() {
   return `<div class="card"><h2>Ajustes</h2>
     <label>Acento de la voz y del reconocimiento</label><select id="acc"><option value="en-GB" ${S.accent === 'en-GB' ? 'selected' : ''}>Británico (Londres)</option><option value="en-US" ${S.accent === 'en-US' ? 'selected' : ''}>Americano</option></select>
@@ -747,10 +758,10 @@ const ACT = {
   shadowcheck: el => { const h = val('shin'); if (!h) return toast('Repite la frase con el 🎤 del teclado'); shadowScore(el.dataset.t, h); },
   shadownext: () => { SH.i++; SH.res = null; render(); },
   // listening
-  vans: el => { VQ[el.dataset.q] = +el.dataset.v; const y = window.scrollY; render(); window.scrollTo(0, y); },
-  vcheck: el => { const sl = el.dataset.s, v = VIDS.find(x => x.slug === sl), ok = v.qs.filter((q, k) => VQ[k] === q.c).length, sc = Math.round(100 * ok / v.qs.length); const prev = S.videos[sl]; S.videos[sl] = { date: today(), score: sc, first: prev && prev.first != null ? prev.first : sc, ans: { ...VQ }, tries: (prev ? prev.tries || 0 : 0) + 1 }; markDone('listen'); save(); render(); window.scrollTo(0, 0); },
-  vredo: el => { VQ = {}; delete S.videos[el.dataset.s].ans; save(); render(); },
-  vvocab: el => { const v = VIDS.find(x => x.slug === el.dataset.s); let n = 0; v.vocab.forEach(([en, es, ex]) => { if (!S.mine.some(m => m.en === en)) { S.mine.push({ id: 'm' + Date.now() + n, en, es, ex, t: 'mine' }); n++; } }); save(); CS = null; toast(n ? n + ' palabras añadidas a tus tarjetas' : 'Ya las tenías todas'); render(); },
+  vans: el => { VQ[el.dataset.q] = +el.dataset.v; el.parentElement.querySelectorAll('.opt').forEach(b => b.classList.toggle('sel', b === el)); const go = $('[data-act=vcheck]'); go.disabled = !VIDS.find(x => x.slug === go.dataset.s).qs.every((_, k) => VQ[k] !== undefined); },
+  vcheck: el => { const sl = el.dataset.s, v = VIDS.find(x => x.slug === sl), ok = v.qs.filter((q, k) => VQ[k] === q.c).length, sc = Math.round(100 * ok / v.qs.length); const prev = S.videos[sl]; S.videos[sl] = { date: today(), score: sc, first: prev && prev.first != null ? prev.first : sc, ans: { ...VQ }, tries: (prev ? prev.tries || 0 : 0) + 1 }; markDone('listen'); save(); redrawRest(sl); const r = $('#vrest .hi'); if (r) r.scrollIntoView({ block: 'center' }); },
+  vredo: el => { VQ = {}; delete S.videos[el.dataset.s].ans; save(); redrawRest(el.dataset.s); window.scrollTo(0, 0); },
+  vvocab: el => { const v = VIDS.find(x => x.slug === el.dataset.s); let n = 0; v.vocab.forEach(([en, es, ex]) => { if (!S.mine.some(m => m.en === en)) { S.mine.push({ id: 'm' + Date.now() + n, en, es, ex, t: 'mine' }); n++; } }); save(); CS = null; toast(n ? n + ' palabras añadidas a tus tarjetas' : 'Ya las tenías todas'); },
   // speaking
   spstart: el => speakStart(el.dataset.p, el.dataset.c),
   spstop: () => speakStop(),
