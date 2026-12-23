@@ -671,6 +671,7 @@ function vProgreso() {
   <a class="btn ghost full" style="margin-bottom:8px" href="#habito">📵 Trucos para que no te dé pereza</a>
   <a class="btn ghost full" href="#ajustes">⚙️ Ajustes y copia de seguridad</a>`;
 }
+const APP_V = 7; // igual que en sw.js
 function vAjustes() {
   return `<div class="card"><h2>Ajustes</h2>
     <label>Acento de la voz y del reconocimiento</label><select id="acc"><option value="en-GB" ${S.accent === 'en-GB' ? 'selected' : ''}>Británico (Londres)</option><option value="en-US" ${S.accent === 'en-US' ? 'selected' : ''}>Americano</option></select>
@@ -679,7 +680,8 @@ function vAjustes() {
     <button class="btn full" style="margin-top:12px" data-act="savesettings">Guardar</button></div>
   <div class="card"><h2>Copia de seguridad</h2><p class="muted">Tus datos están solo en este móvil. Descarga una copia de vez en cuando (las grabaciones de audio se descargan aparte).</p>
     <div class="row"><button class="btn small" data-act="export">⬇ Descargar copia</button><label class="btn ghost small" style="margin:0">⬆ Restaurar<input type="file" accept=".json" id="imp" hidden></label></div></div>
-  <div class="card"><h2>Instalar en el móvil</h2><p class="muted"><b>iPhone (Safari):</b> Compartir → «Añadir a pantalla de inicio».<br><b>Android (Chrome):</b> menú ⋮ → «Instalar aplicación».</p></div>`;
+  <div class="card"><h2>Instalar en el móvil</h2><p class="muted"><b>iPhone (Safari):</b> Compartir → «Añadir a pantalla de inicio».<br><b>Android (Chrome):</b> menú ⋮ → «Instalar aplicación».</p></div>
+  <div class="card"><h2>Versión ${APP_V}</h2><p class="muted">La app se actualiza sola. Si crees que te falta algo nuevo, pulsa aquí. No borra tu progreso.</p><button class="btn ghost small" data-act="update">Buscar actualización</button></div>`;
 }
 
 // ================= acciones =================
@@ -740,6 +742,7 @@ const ACT = {
   gradeform: () => { $('#gradeform').innerHTML = `<label>Destreza</label><select id="gs">${SKILLS.map(s => `<option value="${s.id}">${s.n}</option>`).join('')}</select><label>Nivel</label><select id="gl">${Object.entries(LEVELS).map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select><button class="btn small" style="margin-top:8px" data-act="gradesave">Guardar</button>`; },
   gradesave: () => { S.grades.push({ date: today(), skill: val('gs'), lvl: +val('gl') }); save(); toast('Nota guardada'); render(); },
   savesettings: () => { S.accent = val('acc'); S.rate = +val('rate'); if (val('start')) S.start = val('start'); save(); toast('Guardado'); render(); },
+  update: async () => { if (!navigator.onLine) return toast('Necesitas internet'); toast('Buscando…'); try { if (swReg) await swReg.update(); await Promise.all([...document.scripts].filter(s => s.src).map(s => fetch(s.src, { cache: 'reload' }))); await fetch(location.pathname, { cache: 'reload' }); } catch (e) { return toast('No he podido. Prueba otra vez.'); } location.reload(); },
   export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'ingles-amy-' + today() + '.json'; a.click(); }
 };
 Object.assign(ACT, HACT, CACT);
@@ -761,4 +764,14 @@ render();
 // Si la app se quedó abierta de ayer, empieza el día nuevo
 let seenDay = today();
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; clockT = Date.now(); if (seenDay === today()) return; seenDay = today(); CS = null; DR = null; EP = null; if (R.r === 'hoy' && !examState().open && !S.examRun) location.hash = '#feed'; else render(); });
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
+// Actualización sola: busca versión nueva al abrir y al volver, y recarga cuando no estás a mitad de algo
+let newV = false, swReg = null;
+const canReload = () => !MR && !CREC && !CBUSY && (performance.now() < 15000 || ['hoy', 'practica', 'progreso', 'ajustes'].includes(R.r));
+const applyNew = () => { if (newV && canReload()) { newV = false; location.reload(); } };
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { newV = true; applyNew(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { swReg = r; }).catch(() => { });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && swReg) swReg.update().catch(() => { }); });
+  window.addEventListener('hashchange', applyNew);
+}
