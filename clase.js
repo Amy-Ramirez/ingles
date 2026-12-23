@@ -40,8 +40,7 @@ async function aiCall(sys, contents, schema, level = 'LOW') {
 }
 // Cualquier grabación → WAV mono de 16 kHz: pesa poco y vale igual en iPhone y Android
 async function toWav(blob) {
-  const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
-  let buf; try { buf = await ac.decodeAudioData(await blob.arrayBuffer()); } catch (e) { throw new AiError('No he podido leer la grabación. Prueba otra vez.'); } finally { ac.close(); }
+  let buf; try { buf = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer()); } catch (e) { throw new AiError('No he podido leer la grabación. Prueba otra vez.'); }
   const rate = 16000, n = Math.ceil(Math.min(buf.duration, 180) * rate); if (n < rate / 2) throw new AiError('Ha sido muy corto. Habla un poco más.');
   const off = new OfflineAudioContext(1, n, rate), src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
   const pcm = (await off.startRendering()).getChannelData(0), v = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -107,11 +106,11 @@ function clDraw() { if (R.r !== 'clase') return; render(); window.scrollTo(0, do
 // Grabadora corta para la clase y los sonidos (no se guarda en el móvil)
 async function micStart(done) {
   if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Este navegador no permite grabar audio');
-  if ('speechSynthesis' in window && speechSynthesis.speaking) speechSynthesis.cancel();
-  let st; try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return toast(e.name === 'NotAllowedError' ? 'Sin permiso de micrófono: Ajustes → Safari → Micrófono → Permitir' : 'No puedo usar el micrófono'); }
+  if (CREC || MR || recBusy) return;
+  recBusy = true; let st; try { st = await openMic(); recBusy = false; } catch (e) { recBusy = false; return toast(e.name === 'NotAllowedError' ? 'Sin permiso de micrófono: Ajustes → Safari → Micrófono → Permitir' : 'No puedo usar el micrófono'); }
   const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)), m = type ? new MediaRecorder(st, { mimeType: type }) : new MediaRecorder(st), ch = [];
   m.ondataavailable = e => { if (e.data.size) ch.push(e.data); };
-  m.onstop = () => { st.getTracks().forEach(t => t.stop()); clearInterval(clTimer); const keepIt = CREC && !CREC.drop; CREC = null; if (keepIt) done(new Blob(ch, { type: m.mimeType || type })); else render(); };
+  m.onstop = () => { closeMic(st); clearInterval(clTimer); const keepIt = CREC && !CREC.drop; CREC = null; if (keepIt) done(new Blob(ch, { type: m.mimeType || type })); else render(); };
   m.start(500); CREC = { m, t0: Date.now() };
   clTimer = setInterval(() => { const s = (Date.now() - CREC.t0) / 1000, el = $('#cltimer'); if (el) el.textContent = clock(s); if (s >= 120) micStop(); }, 300);
   render(); if (R.r === 'clase') window.scrollTo(0, document.body.scrollHeight);

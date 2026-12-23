@@ -219,36 +219,73 @@ function cacheRec(r) {
   const blob = r.blob || new Blob([r.buf], { type: r.type || 'audio/mp4' });
   return REC_CACHE[r.id] = { id: r.id, blob, mime: (blob.type || 'audio/mp4').split(';')[0], secs: r.secs || 0, prompt: r.prompt || r.label || '', ctx: r.ctx, date: r.date, day: r.day, label: r.label, url: URL.createObjectURL(blob) };
 }
-async function recStart(label, ctx = 'free', prompt = label) {
+// --- micrófono: en iPhone, cualquier otro sonido (voz, reproductor) puede quitárselo a la grabadora ---
+const audioMode = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch (e) { } };
+async function openMic() {
+  const talking = 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
+  if (talking) speechSynthesis.cancel();
+  document.querySelectorAll('audio').forEach(a => { a.pause(); a.removeAttribute('src'); a.load(); });
+  audioMode('play-and-record');
+  if (talking) await new Promise(r => setTimeout(r, 300));
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: true }), t = st.getAudioTracks()[0];
+    if (t && t.muted) await new Promise(r => { t.addEventListener('unmute', r, { once: true }); setTimeout(r, 1500); });
+    return st;
+  } catch (e) { audioMode('auto'); throw e; }
+}
+const closeMic = st => { st.getTracks().forEach(t => t.stop()); audioMode('auto'); };
+// Duración y volumen reales del audio (null si el navegador no sabe leerlo)
+async function audioInfo(blob) {
+  try {
+    const b = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer()), d = b.getChannelData(0); let peak = 0;
+    for (let i = 0; i < d.length; i += 4) { const v = Math.abs(d[i]); if (v > peak) peak = v; }
+    return { secs: b.duration, peak };
+  } catch (e) { return null; }
+}
+let recBusy = false;   // abriendo el micro o guardando
+const REC_MSG = {};    // aviso de cada pantalla
+async function recStart(label, ctx = 'free', prompt = label, retry = false) {
+  if (MR || recBusy) return;
   if (!navigator.mediaDevices || !window.MediaRecorder) { toast('Este navegador no permite grabar audio. Actualiza el iPhone o usa Safari.'); return; }
-  let st;
-  try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (e) { toast(e.name === 'NotAllowedError' ? 'Sin permiso de micrófono: Ajustes → Safari → Micrófono → Permitir' : 'No puedo usar el micrófono (' + e.name + ')'); return; }
+  recBusy = true; delete REC_MSG[ctx]; let st;
+  try { st = await openMic(); }
+  catch (e) { recBusy = false; render(); toast(e.name === 'NotAllowedError' ? 'Sin permiso de micrófono: Ajustes → Safari → Micrófono → Permitir' : 'No puedo usar el micrófono (' + e.name + ')'); return; }
   try {
     const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
-    const m = type ? new MediaRecorder(st, { mimeType: type }) : new MediaRecorder(st), chunks = [];
+    const m = type ? new MediaRecorder(st, { mimeType: type }) : new MediaRecorder(st), chunks = []; let why = '', done = false;
+    const t0 = Date.now(), track = st.getAudioTracks()[0];
     m.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    m.onerror = e => { why = why || 'error ' + ((e.error && e.error.name) || ''); if (m.state !== 'inactive') m.stop(); };
+    if (track) { track.addEventListener('ended', () => { why = why || 'micro cerrado'; if (m.state !== 'inactive') m.stop(); }); track.addEventListener('mute', () => { why = why || 'micro silenciado'; }); }
     m.onstop = async () => {
-      st.getTracks().forEach(t => t.stop()); clearInterval(MRtimer);
-      const mime = (m.mimeType || type || 'audio/mp4').split(';')[0];
+      if (done) return; done = true; recBusy = true;
+      const wall = (Date.now() - t0) / 1000, mime = (m.mimeType || type || 'audio/mp4').split(';')[0], blob = new Blob(chunks, { type: mime });
+      closeMic(st); clearInterval(MRtimer); MR = null; MRctx = null; render();
+      const info = blob.size ? await audioInfo(blob) : { secs: 0, peak: 0 }, secs = info ? info.secs : wall;
+      const empty = info ? secs < 0.7 || info.peak < 0.0005 : blob.size < 1500;
+      if (empty) { // nunca se guarda un audio vacío ni se pisa uno bueno
+        recBusy = false;
+        if (!m.byUser && !retry && wall < 4) return recStart(label, ctx, prompt, true);
+        REC_MSG[ctx] = `No se ha grabado nada. Cierra otras apps que usen audio, quita los auriculares Bluetooth y prueba otra vez. <span class="muted">(${esc(why || (m.byUser ? 'sin sonido' : 'cortada'))} · ${wall.toFixed(1)} s · ${secs.toFixed(1)} s · ${blob.size} B · ${esc(mime)})</span>`;
+        return render();
+      }
       try {
-        const blob = new Blob(chunks, { type: mime });
-        if (!blob.size) throw new Error('vacía');
         // Guardamos los bytes (no el Blob): en iPhone es lo más fiable
-        const rec = { id: Date.now(), date: today(), day: dayNum(), label, prompt, ctx, secs: Math.round((Date.now() - MRt0) / 1000), type: mime, buf: await blob.arrayBuffer() };
+        const rec = { id: Date.now(), date: today(), day: dayNum(), label, prompt, ctx, secs: Math.round(secs), type: mime, buf: await blob.arrayBuffer() };
         await recPut(rec);
         LAST[ctx] = cacheRec(rec);
         if (ctx.startsWith('d1-')) { S.d1 = S.d1 || {}; S.d1[ctx] = true; }
         markDone('speak'); save(); toast('✓ Grabación guardada');
+        if (!m.byUser) REC_MSG[ctx] = `La grabación se ha cortado sola a los ${clock(secs)}. He guardado hasta ahí. <span class="muted">(${esc(why || 'cortada')})</span>`;
       } catch (e) { toast('No se pudo guardar la grabación (' + (e.message || e.name) + ')'); }
-      MRctx = null; render();
+      recBusy = false; render();
     };
-    m.start(1000); MR = m; MRctx = ctx; MRt0 = Date.now();
+    m.start(1000); MR = m; MRctx = ctx; MRt0 = t0; recBusy = false;
     MRtimer = setInterval(() => { const el = $('#rtimer'); if (el) el.textContent = clock((Date.now() - MRt0) / 1000); }, 500);
     render();
-  } catch (e) { st.getTracks().forEach(t => t.stop()); toast('No se pudo empezar a grabar (' + e.name + ')'); }
+  } catch (e) { closeMic(st); MR = null; MRctx = null; recBusy = false; render(); toast('No se pudo empezar a grabar (' + e.name + ')'); }
 }
-function recStop() { if (MR && MR.state !== 'inactive') MR.stop(); MR = null; }
+function recStop() { if (MR && MR.state !== 'inactive') { MR.byUser = true; MR.stop(); } }
 // Las instrucciones para que una IA escuche el audio entero y corrija de verdad
 const aiPrompt = q => `Eres mi profesora de inglés. Soy española, tengo un nivel B1 y me estoy preparando para entrevistas de trabajo en Londres (puestos de data y de buying & merchandising en moda).
 
@@ -270,12 +307,15 @@ const aiButtons = id => aiKey() ? checkBox('r' + id, 'airec', `data-id="${id}"`,
 function recBox(prompt, ctx, label = prompt + ' · día ' + dayNum()) {
   if (MR && MRctx === ctx) return `<button class="btn warn full" data-act="recstop">⏹ Parar y guardar · <span id="rtimer">0:00</span></button><p class="rec" style="text-align:center;margin-top:6px">● Grabando… habla con naturalidad</p>`;
   const L = LAST[ctx];
-  return (L ? `<div class="recdone"><b>✓ Grabado · ${clock(L.secs)}</b><audio controls preload="metadata" src="${L.url}"></audio>${aiButtons(L.id)}</div>` : '') +
-    `<button class="btn ${L ? 'ghost ' : ''}full" style="margin-top:10px" data-act="recstart" data-l="${esc(label)}" data-c="${esc(ctx)}" data-p="${esc(prompt)}" ${MR ? 'disabled' : ''}>🎙️ ${L ? 'Grabar otra vez' : 'Grabar mi respuesta'}</button>`;
+  return (L ? `<div class="recdone"><b>✓ Grabado · ${clock(L.secs)}</b>${MR ? '<p class="muted">Podrás escucharla cuando termines de grabar.</p>' : `<audio controls preload="metadata" src="${L.url}"></audio>${aiButtons(L.id)}`}</div>` : '') +
+    (REC_MSG[ctx] ? `<div class="flags">${REC_MSG[ctx]}</div>` : '') +
+    `<button class="btn ${L ? 'ghost ' : ''}full" style="margin-top:10px" data-act="recstart" data-l="${esc(label)}" data-c="${esc(ctx)}" data-p="${esc(prompt)}" ${MR || recBusy ? 'disabled' : ''}>${recBusy ? 'Un momento…' : '🎙️ ' + (L ? 'Grabar otra vez' : 'Grabar mi respuesta')}</button>`;
 }
 const dictBox = (prompt, ctx) => `<details class="dictd"><summary>Opcional: medir palabras/minuto con el dictado</summary><div>${speakBox(prompt, ctx)}</div></details>`;
 // Al abrir la app, recupera las grabaciones guardadas
-recAll().then(rs => { rs.sort((a, b) => a.id - b.id).forEach(r => { const c = cacheRec(r); if (r.ctx) LAST[r.ctx] = c; if (r.ctx && r.ctx.startsWith('d1-')) { S.d1 = S.d1 || {}; S.d1[r.ctx] = true; } }); render(); }).catch(() => { });
+// (las vacías, de menos de 1 segundo, no cuentan: así puedes repetirlas)
+const recOk = r => (r.secs || 0) >= 1 && (!r.buf || r.buf.byteLength > 1500);
+recAll().then(rs => { const bad = rs.filter(r => !recOk(r) && r.ctx && r.ctx.startsWith('d1-')); if (S.d1) bad.forEach(r => { delete S.d1[r.ctx]; }); rs.sort((a, b) => a.id - b.id).forEach(r => { const c = cacheRec(r); if (!recOk(r)) return; if (r.ctx) LAST[r.ctx] = c; if (r.ctx && r.ctx.startsWith('d1-')) { S.d1 = S.d1 || {}; S.d1[r.ctx] = true; } }); save(); if (!MR && !recBusy) render(); }).catch(() => { });
 
 // ================= router =================
 const ROUTES = {
@@ -671,7 +711,7 @@ function vProgreso() {
   <a class="btn ghost full" style="margin-bottom:8px" href="#habito">📵 Trucos para que no te dé pereza</a>
   <a class="btn ghost full" href="#ajustes">⚙️ Ajustes y copia de seguridad</a>`;
 }
-const APP_V = 7; // igual que en sw.js
+const APP_V = 8; // igual que en sw.js
 function vAjustes() {
   return `<div class="card"><h2>Ajustes</h2>
     <label>Acento de la voz y del reconocimiento</label><select id="acc"><option value="en-GB" ${S.accent === 'en-GB' ? 'selected' : ''}>Británico (Londres)</option><option value="en-US" ${S.accent === 'en-US' ? 'selected' : ''}>Americano</option></select>
@@ -766,7 +806,7 @@ let seenDay = today();
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; clockT = Date.now(); if (seenDay === today()) return; seenDay = today(); CS = null; DR = null; EP = null; if (R.r === 'hoy' && !examState().open && !S.examRun) location.hash = '#feed'; else render(); });
 // Actualización sola: busca versión nueva al abrir y al volver, y recarga cuando no estás a mitad de algo
 let newV = false, swReg = null;
-const canReload = () => !MR && !CREC && !CBUSY && (performance.now() < 15000 || ['hoy', 'practica', 'progreso', 'ajustes'].includes(R.r));
+const canReload = () => !MR && !recBusy && !CREC && !CBUSY && (performance.now() < 15000 || ['hoy', 'practica', 'progreso', 'ajustes'].includes(R.r));
 const applyNew = () => { if (newV && canReload()) { newV = false; location.reload(); } };
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const had = !!navigator.serviceWorker.controller;
